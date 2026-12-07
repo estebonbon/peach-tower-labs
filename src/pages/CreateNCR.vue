@@ -1,8 +1,11 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue';
 import { useToast } from 'vue-toastification';
+import { useRouter } from 'vue-router';
 import { generateNcrNumber } from '../functions/generateNCRNum.js';
 import { validateNCR } from '../functions/validateNCR.js';
+import { DEMO_NCR_ID, DEMO_NCR_NUMBER, loadDemoDataset } from '../functions/demoData.js';
+import DemoDataControls from '../components/DemoDataControls.vue';
 import axios from 'axios';
 
 onMounted(async () => {
@@ -16,7 +19,10 @@ onMounted(async () => {
 //This line will keep track of where to display errors
 const errors = reactive({});
 const toast = useToast();
+const router = useRouter();
 const generatedNCR = ref(null); //Create a box, that vue will keep track of
+const includeValidationErrors = ref(false);
+const isDemoRecord = ref(false);
 
 // Employee dropdown data
 const employees = ref([]);
@@ -29,6 +35,7 @@ async function getEmployees() {
 
 //Create a clear ncr function
 function resetNCR() {
+    isDemoRecord.value = false;
     Object.assign(ncr, {
         ncrNumber: '',
         dateCreated: new Date().toLocaleDateString('en-CA'),
@@ -49,6 +56,24 @@ function resetNCR() {
 
     // Clear validation errors
     Object.keys(errors).forEach(key => delete errors[key]);
+}
+
+async function loadQualityDemo() {
+    try {
+        const demo = await loadDemoDataset(
+            'demo-Quality',
+            includeValidationErrors.value
+        );
+        Object.assign(ncr, demo, {
+            ncrNumber: DEMO_NCR_NUMBER,
+            dateCreated: demo.dateCreated || new Date().toLocaleDateString('en-CA')
+        });
+        isDemoRecord.value = true;
+        Object.keys(errors).forEach(key => delete errors[key]);
+    } catch (error) {
+        console.error('Failed to load Quality Inspector demo data:', error);
+        toast.error('Could not load Quality Inspector demo data.');
+    }
 }
 
 // NCR form information, this is what helps the v-model feature sync up inputs on the html to the variables where data can be stored
@@ -109,18 +134,56 @@ async function saveNCR(isDraft = false) {
             return;
         }
 
-        // Grabs the generateNCR method from another file and runs and saves the value into the variable generated
-        const generated = generatedNCR.value; //await generateNcrNumber(); this is before generated became a ref box
+        let generated = generatedNCR.value;
+        if (isDemoRecord.value) {
+            const [formsResponse, archivesResponse] = await Promise.all([
+                axios.get('http://localhost:3000/ncrForms'),
+                axios.get('http://localhost:3000/archives')
+            ]);
+            const demoAlreadyExists = [...formsResponse.data, ...archivesResponse.data].some(record =>
+                String(record.id) === DEMO_NCR_ID ||
+                record.ncrNumber === DEMO_NCR_NUMBER
+            );
+
+            if (demoAlreadyExists) {
+                toast.error('The existing TEST-123 demo NCR must be reset before starting a new one.');
+                return;
+            }
+
+            generated = { id: DEMO_NCR_ID, ncrNumber: DEMO_NCR_NUMBER };
+        }
+
         const newNCR = {
             ...ncr,
             id: generated.id,
             ncrNumber: generated.ncrNumber,
             status: 'Active',
-            stage: !isComplete
+            stage: isDemoRecord.value
+                ? isDraft ? 'QI Review' : 'Engineering Review'
+                : !isComplete
                 ? 'QI Started'
                 : ncr.engineeringRequired === 'yes'
                     ? 'Start Engineering'
-                    : 'QI Complete'
+                    : 'QI Complete',
+            ...(isDemoRecord.value ? {
+                qualityInspector: {
+                    employeeId: ncr.employeeId,
+                    supplier: ncr.supplier,
+                    productId: ncr.productId,
+                    itemDescription: ncr.itemDescription,
+                    processApplicable: ncr.processApplicable,
+                    poOrProdNum: ncr.poOrProdNum,
+                    salesOrderNumber: ncr.salesOrderNumber,
+                    previousNcrNumber: ncr.previousNcrNumber,
+                    defectDescription: ncr.defectDescription,
+                    quantityReceived: ncr.quantityReceived,
+                    quantityDefective: ncr.quantityDefective,
+                    itemMarkedNonconforming: ncr.itemMarkedNonconforming,
+                    engineeringRequired: ncr.engineeringRequired
+                },
+                engineering: {},
+                operations: {}
+            } : {})
         };
 
         // Replace empty optional fields with N/A
@@ -147,6 +210,11 @@ async function saveNCR(isDraft = false) {
 
         if (ncr.engineeringRequired === 'yes') {
             toast.info('Email notification sent to Engineering Department.');
+        }
+
+        if (!isDraft) {
+            await router.push({ name: 'ncr-log' });
+            return;
         }
 
         resetNCR();
@@ -183,6 +251,13 @@ async function saveNCR(isDraft = false) {
                 </p>
               </div>
             </header>
+
+            <div class="mb-4">
+              <DemoDataControls
+                  v-model:include-validation-errors="includeValidationErrors"
+                  @load="loadQualityDemo"
+              />
+            </div>
 
             <p class="required-note">
               <span class="required">*</span> Required field
