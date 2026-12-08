@@ -102,6 +102,62 @@ function displayValue(value) {
 
     return value;
 }
+//Use the saem Purchasing and Final Review fields on Details and in the pdf report
+const closeoutSections = computed(() => {
+    const operations = ncr.value?.operations;
+    const finalReview = ncr.value?.finalReview;
+    const sections = [];
+
+    if (operations) {
+        const decisions = {
+            'return-rework': 'Return to Supplier for Rework',
+            'return-replacement': 'Return to Supplier for Replacement',
+            'rework-in-house': 'Rework In-House',
+            'scrap-in-house': 'Scrap In-House',
+            'defer-engineering': 'Defer for HBC Engineering Review'
+        };
+
+        const fields = [
+            ['Preliminary Decision', decisions[operations.purchasingDecision] || operations.purchasingDecision],
+            ['Was a CAR Raised?', displayYesNo(operations.carRaised)],
+            ['Follow-up Required?', displayYesNo(operations.followUpRequired)],
+            ['Operations Manager', operations.operationsManagerName],
+            ['Operations Sign-off Date', operations.operationsManagerDate]
+        ];
+
+        if (operations.carRaised === 'yes') {
+            fields.push(['CAR Number', operations.carNumber]);
+        }
+
+        if (operations.followUpRequired === 'yes') {
+            fields.push(
+                ['Follow-up Type', operations.followUpType],
+                ['Expected Date', operations.expectedDate]
+            );
+        }
+
+        sections.push({ title: 'Purchasing / Operations', fields });
+    }
+
+    if (finalReview) {
+        const fields = [
+            ['Re-Inspected Acceptable?', displayYesNo(finalReview.reinspectedAcceptable)],
+            ['Inspector’s Name', finalReview.inspectorName],
+            ['Inspection Date', finalReview.inspectionDate],
+            ['NCR Closed?', displayYesNo(finalReview.ncrClosed)],
+            ['Quality Department Sign-off', finalReview.qualityDepartment],
+            ['Closure Date', finalReview.closureDate]
+        ];
+
+        if (finalReview.reinspectedAcceptable === 'no') {
+            fields.push(['New NCR Number', finalReview.newNcrNumber]);
+        }
+
+        sections.push({ title: 'Final Review', fields });
+    }
+
+    return sections;
+});
 
 // Format yes/no values for display
 function displayYesNo(value) {
@@ -784,7 +840,11 @@ function viewReport() {
                     )}
 
                     ${engineeringSections}
-
+                    ${closeoutSections.value.map(({ title, fields }, index) => section(
+                        String((showEngineering ? 9 : 5) + index).padStart(2, '0'),
+                        title,
+                        fields.map(([label, value]) => field(label, value)).join('')
+                    )).join('')}
                     <footer class="document-footer">
                         <span>CrossFire Canada · OPS-00011</span>
                         <span>Read-only report preview</span>
@@ -1063,8 +1123,21 @@ watch(() => route.fullPath, getNCRDetails);
                                         </div>
                                     </template>
                                 </div>
-                            </section>
+                            </section> 
+                            <section
+                                v-for="{ title, fields } in closeoutSections"
+                                :key="title"
+                                class="detail-section"
+                            >
+                                <h2 class="section-heading">{{ title }}</h2>
 
+                                <div class="row g-4">
+                                    <div v-for="[label, value] in fields" :key="label" class="col-md-6">
+                                        <div class="detail-label">{{ label }}</div>
+                                        <div class="detail-value">{{ displayValue(value) }}</div>
+                                    </div>
+                                </div>
+                            </section>
                             <!-- Navigation Buttons -->
                             <div class="action-buttons d-flex flex-wrap gap-3 mt-4">
                                 <RouterLink

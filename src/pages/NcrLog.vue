@@ -374,14 +374,13 @@ onMounted(loadNcrs);
                                     >
                                         Edit Ops
                                     </RouterLink>
-                                    <button
+                                    <RouterLink
                                         v-else-if="ncr.stage === 'Final Review'"
                                         class="btn btn-secondary"
-                                        type="button"
-                                        disabled
+                                        :to="{ name: 'final-review', query: { id: ncr.id } }"
                                     >
                                         Final Review
-                                    </button>
+                                    </RouterLink>
                                     <RouterLink
                                         v-else
                                         class="btn btn-secondary"
