@@ -1,11 +1,14 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useToast } from 'vue-toastification';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import axios from 'axios';
+import { DEMO_NCR_ID, loadDemoDataset } from '../functions/demoData.js';
+import DemoDataControls from '../components/DemoDataControls.vue';
 
 const toast = useToast();
 const route = useRoute();
+const router = useRouter();
 
 const errors = reactive({});
 const ncrForms = ref([]);
@@ -14,6 +17,7 @@ const selectedNcrId = ref('');
 const ncrSearch = ref('');
 const today = new Date().toLocaleDateString('en-CA');
 const showSubmitConfirmation = ref(false);
+const includeValidationErrors = ref(false);
 
 const ncr = reactive({
     id: '',
@@ -22,22 +26,24 @@ const ncr = reactive({
     status: '',
     stage: '',
     qualityInspector: {},
-    engineering: {
-        engineeringDisposition: '',
-        customerNotificationRequired: '',
-        customerMessage: '',
-        dispositionInstructions: '',
-        drawingUpdateRequired: '',
-        originalRevisionNumber: '',
-        updatedRevisionNumber: '',
-        revisionDate: '',
-        engineerId: '',
-        engineeringApproval: '',
-        engineeringDate: today,
-        engineeringConfirmed: false,
-        notifyPurchasing: false
-    },
+    engineering: {},
     operations: {}
+});
+
+const engineeringReview = reactive({
+    engineeringDisposition: '',
+    customerNotificationRequired: '',
+    customerMessage: '',
+    dispositionInstructions: '',
+    drawingUpdateRequired: '',
+    originalRevisionNumber: '',
+    updatedRevisionNumber: '',
+    revisionDate: '',
+    engineerId: '',
+    engineeringApproval: '',
+    engineeringDate: today,
+    engineeringConfirmed: false,
+    notifyPurchasing: false
 });
 
 onMounted(() => {
@@ -98,6 +104,22 @@ const selectedNcr = computed(() => {
     );
 });
 
+const isDemoRecord = computed(() => String(selectedNcr.value?.id) === DEMO_NCR_ID);
+
+async function loadEngineeringDemo() {
+    try {
+        const demo = await loadDemoDataset(
+            'demo-Engineering',
+            includeValidationErrors.value
+        );
+        Object.assign(engineeringReview, demo);
+        clearErrors();
+    } catch (error) {
+        console.error('Failed to load Engineering demo data:', error);
+        toast.error('Could not load Engineering demo data.');
+    }
+}
+
 // const engineeringNcrs = computed(() => ncrForms.value.filter(
 //     record => record.stage === 'Start Engineering' || record.stage === 'Engineering Started'
 // ));
@@ -136,8 +158,18 @@ function changeNcrSelection() {
     clearErrors();
 }
 
-watch(selectedNcr, (ncr) => {
-    const savedReview = ncr?.engineeringReview || {};
+watch(selectedNcr, (selectedRecord) => {
+    if (!selectedRecord) {
+        return;
+    }
+
+    Object.assign(ncr, selectedRecord);
+    ncr.engineering = { ...(selectedRecord.engineering || {}) };
+
+    const savedReview =
+        selectedRecord.engineeringReview ||
+        selectedRecord.engineering ||
+        {};
 
     Object.assign(engineeringReview, {
         engineeringDisposition: savedReview.engineeringDisposition || '',
@@ -160,7 +192,9 @@ watch(selectedNcr, (ncr) => {
             : savedReview.revisionDate || '',
         engineerId: savedReview.engineerId || '',
         engineeringApproval: savedReview.engineeringApproval || '',
-        engineeringDate: savedReview.engineeringDate || today
+        engineeringDate: savedReview.engineeringDate || today,
+        engineeringConfirmed: savedReview.engineeringConfirmed || false,
+        notifyPurchasing: savedReview.notifyPurchasing || false
     });
 });
 
@@ -241,17 +275,17 @@ function validateEngineeringReview() {
         }
     }
 
-    if (!engineering.engineeringApproval.trim()) {
+    if (!engineeringReview.engineeringApproval.trim()) {
         errors.engineeringApproval =
             'Enter the engineering approval or signature.';
     }
 
-    if (!engineering.engineeringDate) {
+    if (!engineeringReview.engineeringDate) {
         errors.engineeringDate =
             'Select the engineering date.';
     }
 
-    if (!engineering.engineeringConfirmed) {
+    if (!engineeringReview.engineeringConfirmed) {
         errors.engineeringConfirmed =
             'Please confirm the engineering review.';
     }
@@ -329,7 +363,7 @@ async function saveEngineeringReview(isDraft = false) {
             engineering: reviewInformation,
             operations: { ...ncr.operations },
             stage: isDraft ? 'Engineering Review' : 'Operations Review',
-            status: engineering.engineeringDisposition === 'scrap'
+            status: engineeringReview.engineeringDisposition === 'scrap'
                 ? 'Closed'
                 : 'Active'
         };
@@ -345,15 +379,19 @@ async function saveEngineeringReview(isDraft = false) {
         );
         if (
             !isDraft &&
-            engineering.notifyPurchasing
+            engineeringReview.notifyPurchasing
         ) {
             toast.info(
                 'Email notification sent to Purchasing Department.'
             );
         }
 
-        resetEngineeringReview();
-        await getNcrForms();
+        if (isDraft) {
+            resetEngineeringReview();
+            await getNcrForms();
+        } else {
+            await router.push({ name: 'ncr-log' });
+        }
     } catch (error) {
         console.error(error);
         toast.error('Failed to save the engineering review.');
@@ -393,8 +431,8 @@ function cancelReview() {
         <div class="row justify-content-center">
             <div class="col-12">
 
-                <section class="card border-0 shadow-sm">
-                    <div class="card-body p-4 p-md-5">
+                <section class="p-4 p-md-5">
+                    <div>
 
                         <!-- HEADER -->
                         <header class="form-header mb-4">
@@ -414,6 +452,13 @@ function cancelReview() {
                                 </p>
                             </div>
                         </header>
+
+                        <DemoDataControls
+                            v-if="isDemoRecord"
+                            class="mb-4"
+                            v-model:include-validation-errors="includeValidationErrors"
+                            @load="loadEngineeringDemo"
+                        />
 
                         <p class="required-note">
                             <span class="required">*</span>
@@ -1082,7 +1127,7 @@ function cancelReview() {
                                         <div class="form-check">
                                             <input
                                                 id="engineeringConfirmed"
-                                                v-model="ncr.engineering.engineeringConfirmed"
+                                                v-model="engineeringReview.engineeringConfirmed"
                                                 type="checkbox"
                                                 class="form-check-input"
                                             >
@@ -1108,7 +1153,7 @@ function cancelReview() {
                                         <div class="form-check">
                                             <input
                                                 id="notifyPurchasing"
-                                                v-model="ncr.engineering.notifyPurchasing"
+                                                v-model="engineeringReview.notifyPurchasing"
                                                 type="checkbox"
                                                 class="form-check-input"
                                             >
@@ -1131,7 +1176,6 @@ function cancelReview() {
                             ></p>
 
                             <div class="action-buttons d-flex flex-wrap gap-3 mt-4">
-                                
                                 <button type="button" class="btn btn-primary" @click="openSubmitConfirmation">
                                     Submit Review
                                 </button>

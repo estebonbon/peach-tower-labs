@@ -2,12 +2,15 @@
 import { computed, onMounted, ref } from 'vue';
 import { useToast } from 'vue-toastification';
 import axios from 'axios';
+import NCRProgress from '../components/NCRProgress.vue';
+import { DEMO_NCR_ID, DEMO_NCR_NUMBER } from '../functions/demoData.js';
 
 const toast = useToast();
 const ncrs = ref([]);
 const loading = ref(true);
 const error = ref('');
 const archivingIds = ref(new Set());
+const resettingDemoIds = ref(new Set());
 const archiveDialog = ref(null);
 const pendingArchive = ref(null);
 const search = ref('');
@@ -15,25 +18,64 @@ const activeOnly = ref(false);
 const closedOnly = ref(false);
 const engineeringOnly = ref(false);
 const stage = ref('');
+const statusSortDirection = ref(null);
 
 const filteredNcrs = computed(() => ncrs.value.filter((ncr) => {
     const matchesSearch = String(ncr.ncrNumber || '')
         .toLowerCase()
         .includes(search.value.trim().toLowerCase());
-    const matchesStatus = 
-    (activeOnly.value && closedOnly.value)
-        ? false
-        : (!activeOnly.value && !closedOnly.value)
-            ? true
-            : activeOnly.value
-                ? ncr.status === 'Active'
-                : ncr.status === 'Closed';
+    const matchesStatus = (!activeOnly.value && !closedOnly.value)
+        || (activeOnly.value && ncr.status === 'Active')
+        || (closedOnly.value && ncr.status === 'Closed');
+    const engineeringRequired = ncr.qualityInspector?.engineeringRequired
+        ?? ncr.engineeringRequired;
     const matchesEngineering = !engineeringOnly.value
-        || ncr.qualityInspector.engineeringRequired === 'yes';
+        || String(engineeringRequired || '').trim().toLowerCase() === 'yes';
     const matchesStage = !stage.value || ncr.stage === stage.value;
 
     return matchesSearch && matchesStatus && matchesEngineering && matchesStage;
 }));
+
+const sortedNcrs = computed(() => {
+    if (!statusSortDirection.value) {
+        return filteredNcrs.value;
+    }
+
+    const direction = statusSortDirection.value === 'asc' ? 1 : -1;
+    const stageOrder = {
+        Completed: 0,
+        'Final Review': 1,
+        'Operations Review': 2,
+        'Operations Draft': 2,
+        'Operations Started': 2,
+        'Start Operations': 2,
+        'Engineering Review': 3,
+        'Engineering Draft': 3,
+        'Engineering Started': 3,
+        'Start Engineering': 3,
+        'QI Review': 4,
+        'Quality Review': 4,
+        'QI Started': 4,
+        'QI Complete': 4
+    };
+
+    return [...filteredNcrs.value].sort((a, b) => {
+        const aOrder = a.stage === 'Completed' || a.status === 'Closed' || a.status === 'Archived'
+            ? stageOrder.Completed
+            : stageOrder[a.stage] ?? Number.MAX_SAFE_INTEGER;
+        const bOrder = b.stage === 'Completed' || b.status === 'Closed' || b.status === 'Archived'
+            ? stageOrder.Completed
+            : stageOrder[b.stage] ?? Number.MAX_SAFE_INTEGER;
+
+        return (aOrder - bOrder) * direction;
+    });
+});
+
+function toggleStatusSort() {
+    statusSortDirection.value = statusSortDirection.value === 'asc'
+        ? 'desc'
+        : 'asc';
+}
 
 async function loadNcrs() {
     loading.value = true;
@@ -55,6 +97,18 @@ function resetFilters() {
     closedOnly.value = false;
     engineeringOnly.value = false;
     stage.value = '';
+}
+
+function updateActiveFilter() {
+    if (activeOnly.value) {
+        closedOnly.value = false;
+    }
+}
+
+function updateClosedFilter() {
+    if (closedOnly.value) {
+        activeOnly.value = false;
+    }
 }
 
 function requestArchive(ncr) {
@@ -128,6 +182,39 @@ async function archiveNcr(ncr) {
     }
 }
 
+async function resetDemoNcr(ncr) {
+    if (String(ncr.id) !== DEMO_NCR_ID || resettingDemoIds.value.has(ncr.id)) {
+        return;
+    }
+
+    resettingDemoIds.value = new Set(resettingDemoIds.value).add(ncr.id);
+
+    try {
+        const response = await axios.get(
+            `http://localhost:3000/ncrForms/${encodeURIComponent(DEMO_NCR_ID)}`
+        );
+        if (
+            String(response.data.id) !== DEMO_NCR_ID ||
+            response.data.ncrNumber !== DEMO_NCR_NUMBER
+        ) {
+            throw new Error('The selected record does not match the demo NCR identifiers.');
+        }
+
+        await axios.delete(
+            `http://localhost:3000/ncrForms/${encodeURIComponent(DEMO_NCR_ID)}`
+        );
+        ncrs.value = ncrs.value.filter(item => String(item.id) !== DEMO_NCR_ID);
+        toast.success('Demo NCR reset. You can load the demo data and start again.');
+    } catch (resetError) {
+        console.error('Failed to reset the demo NCR:', resetError);
+        toast.error('Could not reset the demo NCR. Please try again.');
+    } finally {
+        const remainingIds = new Set(resettingDemoIds.value);
+        remainingIds.delete(ncr.id);
+        resettingDemoIds.value = remainingIds;
+    }
+}
+
 onMounted(loadNcrs);
 </script>
 
@@ -157,11 +244,11 @@ onMounted(loadNcrs);
 
             <div class="d-flex flex-wrap align-items-center gap-4 mb-3 ncr-log-filters">
                 <div class="form-check">
-                    <input id="activeOnly" v-model="activeOnly" class="form-check-input" type="checkbox">
+                    <input id="activeOnly" v-model="activeOnly" class="form-check-input" type="checkbox" @change="updateActiveFilter">
                     <label class="form-check-label" for="activeOnly">Show Active</label>
                 </div>
                 <div class="form-check">
-                    <input id="closedOnly" v-model="closedOnly" class="form-check-input" type="checkbox">
+                    <input id="closedOnly" v-model="closedOnly" class="form-check-input" type="checkbox" @change="updateClosedFilter">
                     <label class="form-check-label" for="closedOnly">Show Closed</label>
                 </div>
                 <div class="form-check">
@@ -175,8 +262,9 @@ onMounted(loadNcrs);
                         <option>QI Review</option>
                         <option>Engineering Review</option>
                         <option>Engineering Draft</option>
-                        <!-- <option>Operations Review</option> -->
-                        <!-- <option>Operations Draft</option> -->
+                        <option>Operations Review</option>
+                        <option>Operations Draft</option>
+                        <option>Final Review</option>
                         <option>Completed</option>
                     </select>
                 </div>
@@ -199,20 +287,49 @@ onMounted(loadNcrs);
                             <th scope="col">NCR Number</th>
                             <th scope="col">Supplier</th>
                             <th scope="col">Date Created</th>
-                            <th scope="col">Status</th>
+                            <th
+                                scope="col"
+                                :aria-sort="statusSortDirection === null
+                                    ? 'none'
+                                    : statusSortDirection === 'asc'
+                                        ? 'ascending'
+                                        : 'descending'"
+                            >
+                                <button
+                                    class="status-sort-button"
+                                    type="button"
+                                    :aria-label="statusSortDirection === null
+                                        ? 'Sort by NCR lifecycle progress'
+                                        : `Sort by NCR lifecycle progress, ${statusSortDirection === 'asc' ? 'ascending' : 'descending'}`"
+                                    @click="toggleStatusSort"
+                                >
+                                    Status
+                                    <span aria-hidden="true">
+                                        {{ statusSortDirection === 'asc' ? '↑' : statusSortDirection === 'desc' ? '↓' : '↕' }}
+                                    </span>
+                                </button>
+                            </th>
                             <th scope="col">Current Stage</th>
                             <th scope="col">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr v-for="ncr in filteredNcrs" :key="ncr.id">
+                        <tr
+                            v-for="ncr in sortedNcrs"
+                            :key="ncr.id"
+                            :class="{
+                                'ncr-demo-row': String(ncr.id) === DEMO_NCR_ID &&
+                                    ncr.ncrNumber === DEMO_NCR_NUMBER
+                            }"
+                        >
                             <td>{{ ncr.ncrNumber }}</td>
-                            <td>{{ ncr.supplier }}</td>
+                            <td>{{ ncr.qualityInspector?.supplier || ncr.supplier || 'N/A' }}</td>
                             <td>{{ ncr.dateCreated }}</td>
                             <td>
-                                <span class="ncr-status" :class="String(ncr.status).toLowerCase()">
-                                    {{ ncr.status }}
-                                </span>
+                                <NCRProgress
+                                    :stage="ncr.stage"
+                                    :engineering-required="ncr.qualityInspector?.engineeringRequired"
+                                />
                             </td>
                             <td><span class="ncr-stage">{{ ncr.stage || 'N/A' }}</span></td>
                             <td>
@@ -229,14 +346,13 @@ onMounted(loadNcrs);
                                     >
                                         {{ archivingIds.has(ncr.id) ? 'Archiving...' : 'Archive!' }}
                                     </button>
-                                    <button
+                                    <RouterLink
                                         v-else-if="ncr.stage === 'Operations Review'"
                                         class="btn btn-secondary"
-                                        type="button"
-                                        disabled
+                                        :to="{ name: 'purchasing-operations', query: { id: ncr.id } }"
                                     >
                                         Create Ops
-                                    </button>
+                                    </RouterLink>
                                     <RouterLink
                                         v-else-if="ncr.stage === 'Engineering Review'"
                                         class="btn btn-secondary"
@@ -251,13 +367,20 @@ onMounted(loadNcrs);
                                     >
                                         Edit Eng
                                     </RouterLink>
-                                    <button
+                                    <RouterLink
                                         v-else-if="ncr.stage === 'Operations Draft'"
+                                        class="btn btn-secondary"
+                                        :to="{ name: 'purchasing-operations', query: { id: ncr.id } }"
+                                    >
+                                        Edit Ops
+                                    </RouterLink>
+                                    <button
+                                        v-else-if="ncr.stage === 'Final Review'"
                                         class="btn btn-secondary"
                                         type="button"
                                         disabled
                                     >
-                                        Edit Ops
+                                        Final Review
                                     </button>
                                     <RouterLink
                                         v-else
@@ -266,10 +389,21 @@ onMounted(loadNcrs);
                                     >
                                         Edit QI
                                     </RouterLink>
+                                    <button
+                                        v-if="String(ncr.id) === DEMO_NCR_ID"
+                                        class="demo-reset-button"
+                                        type="button"
+                                        title="Reset Demo NCR"
+                                        aria-label="Reset Demo NCR"
+                                        :disabled="resettingDemoIds.has(ncr.id)"
+                                        @click="resetDemoNcr(ncr)"
+                                    >
+                                        ×
+                                    </button>
                                 </div>
                             </td>
                         </tr>
-                        <tr v-if="filteredNcrs.length === 0">
+                        <tr v-if="sortedNcrs.length === 0">
                             <td colspan="6" class="text-center text-secondary py-4">No matching NCRs found.</td>
                         </tr>
                     </tbody>
@@ -309,3 +443,56 @@ onMounted(loadNcrs);
             </dialog>
     </main>
 </template>
+
+<style scoped>
+.status-sort-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.status-sort-button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+}
+
+.ncr-log-table > tbody > tr.ncr-demo-row > * {
+    background-color: #cff4fc !important;
+}
+
+.demo-reset-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    min-width: 36px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #dc3545;
+    cursor: pointer;
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.demo-reset-button:hover:not(:disabled) {
+    background: #f8d7da;
+}
+
+.demo-reset-button:disabled {
+    cursor: wait;
+    opacity: 0.6;
+}
+
+.demo-reset-button:focus-visible {
+    outline: 2px solid #dc3545;
+    outline-offset: 2px;
+}
+</style>

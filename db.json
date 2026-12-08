@@ -17,7 +17,7 @@
       "itemMarkedNonconforming": "yes",
       "engineeringRequired": "yes",
       "status": "Active",
-      "stage": "Start Engineering",
+      "stage": "Engineering Review",
       "qualityInspector": {
         "employeeId": "1",
         "supplier": "Maple Industrial Supplies",
@@ -78,7 +78,7 @@
         "originalRevisionNumber": "N/A",
         "updatedRevisionNumber": "N/A",
         "revisionDate": "N/A",
-        "engineerId": "",
+        "engineerId": "2",
         "engineeringApproval": "Abc",
         "engineeringDate": "2026-11-16",
         "engineeringConfirmed": true,
@@ -125,7 +125,7 @@
       "itemMarkedNonconforming": "yes",
       "engineeringRequired": "yes",
       "status": "Active",
-      "stage": "Engineering Started",
+      "stage": "Engineering Draft",
       "qualityInspector": {
         "employeeId": "2",
         "supplier": "Ontario Steel Fabricators",
@@ -220,7 +220,7 @@
         "revisionDate": "N/A",
         "engineerId": "",
         "engineeringApproval": "",
-        "engineeringDate": "2026-11-17",
+        "engineeringDate": "",
         "engineeringConfirmed": false,
         "notifyPurchasing": false
       },
@@ -415,7 +415,7 @@
       "ncrNumber": "2026-007",
       "dateCreated": "2026-11-16",
       "status": "Active",
-      "stage": "QI Review",
+      "stage": "Final Review",
       "qualityInspector": {
         "employeeId": "",
         "supplier": "",
@@ -535,7 +535,7 @@
       "ncrNumber": "2026-012",
       "dateCreated": "2026-11-16",
       "status": "Active",
-      "stage": "QI Review",
+      "stage": "Final Review",
       "qualityInspector": {
         "employeeId": "3",
         "supplier": "Great Lakes Manufacturing",
@@ -552,6 +552,82 @@
         "engineeringRequired": ""
       },
       "engineering": {},
+      "operations": {}
+    },
+    {
+      "id": "24",
+      "ncrNumber": "2026-013",
+      "dateCreated": "2026-12-06",
+      "status": "Active",
+      "stage": "Operations Review",
+      "qualityInspector": {
+        "employeeId": "1",
+        "supplier": "Niagara Precision Components",
+        "productId": "770314",
+        "itemDescription": "CNC-machined valve body",
+        "processApplicable": "supplier-rec-insp",
+        "poOrProdNum": "PO-61201",
+        "salesOrderNumber": "SO-95110",
+        "previousNcrNumber": "N/A",
+        "defectDescription": "Two valve bodies have a sealing surface outside the specified flatness tolerance.",
+        "quantityReceived": "24",
+        "quantityDefective": "2",
+        "itemMarkedNonconforming": "yes",
+        "engineeringRequired": "yes"
+      },
+      "engineering": {
+        "engineeringDisposition": "repair",
+        "customerNotificationRequired": "no",
+        "customerMessage": "N/A",
+        "dispositionInstructions": "Re-machine the sealing surfaces to drawing dimensions and inspect both repaired parts before release.",
+        "drawingUpdateRequired": "yes",
+        "originalRevisionNumber": "B",
+        "updatedRevisionNumber": "C",
+        "revisionDate": "2026-12-06",
+        "engineerId": "2",
+        "engineeringApproval": "Sarah Johnson",
+        "engineeringDate": "2026-12-06",
+        "engineeringConfirmed": true,
+        "notifyPurchasing": true
+      },
+      "operations": {}
+    },
+    {
+      "id": "25",
+      "ncrNumber": "2026-014",
+      "dateCreated": "2026-12-06",
+      "status": "Active",
+      "stage": "Operations Review",
+      "qualityInspector": {
+        "employeeId": "3",
+        "supplier": "Eastern Industrial Fasteners",
+        "productId": "882045",
+        "itemDescription": "M10 stainless steel flange bolt",
+        "processApplicable": "supplier-rec-insp",
+        "poOrProdNum": "PO-61218",
+        "salesOrderNumber": "SO-95124",
+        "previousNcrNumber": "N/A",
+        "defectDescription": "A batch of flange bolts was supplied with inconsistent head markings.",
+        "quantityReceived": "300",
+        "quantityDefective": "12",
+        "itemMarkedNonconforming": "yes",
+        "engineeringRequired": "yes"
+      },
+      "engineering": {
+        "engineeringDisposition": "use-as-is",
+        "customerNotificationRequired": "yes",
+        "customerMessage": "The affected bolts meet dimensional and strength requirements; only the head marking differs from the purchase specification.",
+        "dispositionInstructions": "N/A",
+        "drawingUpdateRequired": "no",
+        "originalRevisionNumber": "N/A",
+        "updatedRevisionNumber": "N/A",
+        "revisionDate": "N/A",
+        "engineerId": "1",
+        "engineeringApproval": "John Smith",
+        "engineeringDate": "2026-12-06",
+        "engineeringConfirmed": true,
+        "notifyPurchasing": true
+      },
       "operations": {}
     }
   ],
@@ -656,7 +732,6 @@
       "archivedDate": "2026-04-02",
       "archiveReason": "Weld defects were repaired and approved following reinspection."
     }
-   
   ],
   "employees": [
     {
@@ -673,6 +748,136 @@
       "id": "3",
       "firstName": "Michael",
       "lastName": "Brown"
+    }
+  ],
+  "demo-Quality": [
+    {
+      "id": "test-123",
+      "ncrNumber": "2026-test",
+      "dateCreated": "2026-12-06",
+      "status": "Active",
+      "Stage": "QI Review",
+      "valid": {
+        "employeeId": "1",
+        "supplier": "Maple Industrial Supplies",
+        "productId": "104582",
+        "itemDescription": "Steel Mounting Bracket",
+        "processApplicable": "supplier-rec-insp",
+        "poOrProdNum": "PO-61201",
+        "salesOrderNumber": "SO-95110",
+        "previousNcrNumber": "N/A",
+        "defectDescription": "Mounting holes drilled outside the specified dimensional tolerances.",
+        "quantityReceived": "100",
+        "quantityDefective": "15",
+        "itemMarkedNonconforming": "yes",
+        "engineeringRequired": "yes"
+      },
+      "invalid": {
+        "employeeId": "",
+        "supplier": "",
+        "productId": "",
+        "itemDescription": "Steel Mounting Bracket",
+        "processApplicable": "supplier-rec-insp",
+        "poOrProdNum": "PO-61201",
+        "salesOrderNumber": "SO-95110",
+        "previousNcrNumber": "N/A",
+        "defectDescription": "",
+        "quantityReceived": "100",
+        "quantityDefective": "115",
+        "itemMarkedNonconforming": "yes",
+        "engineeringRequired": "yes"
+      }
+    }
+  ],
+  "demo-Engineering": [
+    {
+      "id": "test-123",
+      "ncrNumber": "2026-test",
+      "dateCreated": "2026-12-06",
+      "status": "Active",
+      "Stage": "Engineering Review",
+      "valid": {
+        "engineeringDisposition": "rework",
+        "customerNotificationRequired": "no",
+        "customerMessage": "",
+        "dispositionInstructions": "Rework the affected mounting holes to meet the original drawing specifications.",
+        "drawingUpdateRequired": "no",
+        "originalRevisionNumber": "",
+        "updatedRevisionNumber": "",
+        "revisionDate": "",
+        "engineerId": "",
+        "engineeringApproval": "Sarah Johnson",
+        "engineeringDate": "2026-12-06",
+        "engineeringConfirmed": true,
+        "notifyPurchasing": true
+      },
+      "invalid": {
+        "engineeringDisposition": "",
+        "customerNotificationRequired": "no",
+        "customerMessage": "",
+        "dispositionInstructions": "",
+        "drawingUpdateRequired": "yes",
+        "originalRevisionNumber": "",
+        "updatedRevisionNumber": "",
+        "revisionDate": "",
+        "engineerId": "",
+        "engineeringApproval": "",
+        "engineeringDate": "2026-12-06",
+        "engineeringConfirmed": false,
+        "notifyPurchasing": false
+      }
+    }
+  ],
+  "demo-Operations": [
+    {
+      "id": "test-123",
+      "ncrNumber": "2026-test",
+      "dateCreated": "2026-12-06",
+      "status": "Active",
+      "Stage": "Operations Review",
+      "valid": {
+        "purchasingDecision": "rework-in-house",
+        "carRaised": "yes",
+        "carNumber": "CAR-001",
+        "followUpRequired": "yes",
+        "followUpType": "Re-inspect mounting holes after rework.",
+        "expectedDate": "2026-12-13",
+        "operationsManagerName": "John Smith",
+        "operationsManagerDate": "2026-12-06"
+      },
+      "invalid": {
+        "purchasingDecision": "",
+        "carRaised": "yes",
+        "carNumber": "",
+        "followUpRequired": "yes",
+        "followUpType": "",
+        "expectedDate": "",
+        "operationsManagerName": "",
+        "operationsManagerDate": ""
+      }
+    }
+  ],
+  "demo-FinalReview": [
+    {
+      "id": "test-123",
+      "ncrNumber": "2026-test",
+      "dateCreated": "2026-12-06",
+      "status": "Active",
+      "Stage": "Final Review",
+      "valid": {
+        "reinspectionAcceptable": "yes",
+        "newNcrNumber": "N/A",
+        "ncrClosed": "yes",
+        "inspectorName": "John Smith",
+        "dateInspector": "2026-12-13"
+      },
+      "invalid": {
+        "reinspectionAcceptable": "",
+        "newNcrNumber": "",
+        "ncrClosed": "",
+        "inspectorName": "",
+        "dateInspector": ""
+      }
     }
   ],
   "$schema": "./node_modules/json-server/schema.json"
