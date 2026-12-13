@@ -629,26 +629,6 @@
         "notifyPurchasing": true
       },
       "operations": {}
-    },
-    {
-      "ncrNumber": "2026-015",
-      "dateCreated": "2026-12-10",
-      "employeeId": "",
-      "supplier": "",
-      "poOrProdNum": "N/A",
-      "salesOrderNumber": "N/A",
-      "processApplicable": "",
-      "productId": "",
-      "itemDescription": "",
-      "defectDescription": "",
-      "quantityReceived": null,
-      "quantityDefective": null,
-      "itemMarkedNonconforming": "",
-      "engineeringRequired": "",
-      "previousNcrNumber": "N/A",
-      "id": "26",
-      "status": "Active",
-      "stage": "QI Started"
     }
   ],
   "archives": [
@@ -878,33 +858,33 @@
     }
   ],
   "demo-FinalReview": [
-  {
-    "id": "test-123",
-    "ncrNumber": "2026-test",
-    "dateCreated": "2026-12-06",
-    "status": "Active",
-    "stage": "Final Review",
-    "valid": {
-      "reinspectedAcceptable": "yes",
-      "newNcrNumber": "",
-      "inspectorName": "John Smith",
-      "inspectionDate": "2026-12-13",
-      "qualityDepartment": "John Smith",
-      "closureDate": "2026-12-13",
-      "reviewConfirmed": true,
-      "allowContact": true
-    },
-    "invalid": {
-      "reinspectedAcceptable": "",
-      "newNcrNumber": "",
-      "inspectorName": "",
-      "inspectionDate": "",
-      "qualityDepartment": "",
-      "closureDate": "",
-      "reviewConfirmed": false,
-      "allowContact": true
+    {
+      "id": "test-123",
+      "ncrNumber": "2026-test",
+      "dateCreated": "2026-12-06",
+      "status": "Active",
+      "stage": "Final Review",
+      "valid": {
+        "reinspectedAcceptable": "yes",
+        "newNcrNumber": "",
+        "inspectorName": "John Smith",
+        "inspectionDate": "2026-12-13",
+        "qualityDepartment": "John Smith",
+        "closureDate": "2026-12-13",
+        "reviewConfirmed": true,
+        "allowContact": true
+      },
+      "invalid": {
+        "reinspectedAcceptable": "",
+        "newNcrNumber": "",
+        "inspectorName": "",
+        "inspectionDate": "",
+        "qualityDepartment": "",
+        "closureDate": "",
+        "reviewConfirmed": false,
+        "allowContact": true
+      }
     }
-  }
-],
+  ],
   "$schema": "./node_modules/json-server/schema.json"
 }
