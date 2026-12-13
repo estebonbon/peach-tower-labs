@@ -5,6 +5,10 @@ import { useRoute, useRouter } from 'vue-router';
 import axios from 'axios';
 import { DEMO_NCR_ID, loadDemoDataset } from '../functions/demoData.js';
 import DemoDataControls from '../components/DemoDataControls.vue';
+import NCRConfirmation from '../components/NCRConfirmation.vue'; // Confirmation popup component for all NCR pages
+import NCRWorkflow from '../components/NCRWorkflow.vue';
+import NCRSummary from '../components/NCRSummary.vue';
+import NCRReviewConfirmation from '../components/NCRReviewConfirmation.vue';
 
 const toast = useToast();
 const route = useRoute();
@@ -18,6 +22,10 @@ const ncrSearch = ref('');
 const today = new Date().toLocaleDateString('en-CA');
 const showSubmitConfirmation = ref(false);
 const includeValidationErrors = ref(false);
+// Review confirmation and contact preference
+const reviewConfirmed = ref(false);
+const allowContact = ref(true);
+const confirmationError = ref('');
 
 const ncr = reactive({
     id: '',
@@ -114,6 +122,10 @@ async function loadEngineeringDemo() {
         );
         Object.assign(engineeringReview, demo);
         clearErrors();
+        // Automatically check the demo confirmations.
+        reviewConfirmed.value = true;
+        allowContact.value = true;
+confirmationError.value = '';
     } catch (error) {
         console.error('Failed to load Engineering demo data:', error);
         toast.error('Could not load Engineering demo data.');
@@ -320,7 +332,16 @@ function openSubmitConfirmation() {
         focusFirstError();
         return;
     }
+    // Ensure the employee confirms the accuracy of the review
+    confirmationError.value = '';
 
+    if (!reviewConfirmed.value) {
+        confirmationError.value =
+            'Please confirm that you have reviewed the information.';
+
+        document.getElementById('reviewConfirmed')?.focus();
+        return;
+    }
     showSubmitConfirmation.value = true;
 }
 
@@ -374,22 +395,20 @@ async function saveEngineeringReview(isDraft = false) {
         );
 
         toast.success(
-            `${isDraft ? 'Engineering progress' : 'Engineering review'} for ${selectedNcr.value.ncrNumber} was saved.`
-            
+            isDraft
+                ? 'Engineering review saved as draft!'
+                : 'Engineering review submitted successfully!'
         );
-        if (
-            !isDraft &&
-            engineeringReview.notifyPurchasing
-        ) {
-            toast.info(
-                'Email notification sent to Purchasing Department.'
-            );
-        }
 
         if (isDraft) {
             resetEngineeringReview();
             await getNcrForms();
         } else {
+            // Notify Purchasing / Operations after submission.
+            toast.info(
+                'An email notification will be sent to the Purchasing Department for review.'
+            );
+
             await router.push({ name: 'ncr-log' });
         }
     } catch (error) {
@@ -452,6 +471,16 @@ function cancelReview() {
                                 </p>
                             </div>
                         </header>
+                       
+                        <!-- NCR workflow progress -->
+                        <NCRWorkflow
+                            v-if="selectedNcr"
+                            :stage="selectedNcr.stage"
+                            :engineering-required="
+                                selectedNcr.qualityInspector?.engineeringRequired
+                                ?? selectedNcr.engineeringRequired
+                            "
+                        />
 
                         <DemoDataControls
                             v-if="isDemoRecord"
@@ -460,88 +489,38 @@ function cancelReview() {
                             @load="loadEngineeringDemo"
                         />
 
+                        <!-- View Details button for the selected NCR -->
+                        <div class="d-flex justify-content-end mb-4">
+                            <RouterLink
+                                v-if="selectedNcr"
+                                :to="{ name: 'details', query: { id: selectedNcr.id } }"
+                                class="btn btn-primary ncr-btn"
+                            >
+                                <i class="fas fa-eye" aria-hidden="true"></i>
+                                View Details
+                            </RouterLink>
+                        </div>
+                      
                         <p class="required-note">
                             <span class="required">*</span>
                             Required field
                         </p>
 
+                        <!-- Read-only summary of the selected NCR -->
+                        <NCRSummary
+                            v-if="selectedNcr"
+                            :key="selectedNcr.id"
+                            :ncr="selectedNcr"
+                        />
+
                         <form
                             id="engineering-form"
                             novalidate
-                            
                         >
-                            <!-- NCR INFORMATION -->
-                            <fieldset class="form-section">
-                                <legend class="section-title">
-                                    NCR Information
-                                </legend>
-
-                                <div class="row g-3">
-                                   <div class="col-12 col-md-9">
-                                        <!-- <label for="ncrSearch" class="form-label">
-                                            Search NCR by Number or Supplier
-                                            <span class="required">*</span> -->
-                                        
-                                            <input
-                                                id="ncrSearch"
-                                                class="form-control"
-                                                type="text"
-                                                :value="`${selectedNcr?.ncrNumber || ''} - ${selectedNcr?.qualityInspector?.supplier || ''}`"
-                                                readonly
-                                            />
-
-                                        <small
-                                            v-if="errors.selectedNcrId"
-                                            class="text-danger d-block mt-2"
-                                        >
-                                            {{ errors.selectedNcrId }}
-                                        </small>
-                                    </div>
-                                    <div
-                                            v-if="selectedNcr"
-                                            class="col-12 col-md-3 d-flex flex-column align-items-end"
-                                        >
-                                            
-
-                                            <span
-                                                class="badge rounded-pill"
-                                                :class="selectedNcr.status === 'Active'
-                                                    ? 'bg-success'
-                                                    : 'bg-secondary'"
-                                            >
-                                                {{ selectedNcr.status }}
-                                            </span>
-                                        </div>
-
-                            
-
-                                    <div
-                                        v-if="selectedNcr"
-                                        class="col-12"
-                                    >
-                                        <label
-                                            for="selectedDefectDescription"
-                                            class="form-label"
-                                        >
-                                            Defect Description
-                                        </label>
-
-                                        <textarea
-                                            id="selectedDefectDescription"
-                                            class="form-control"
-                                            rows="3"
-                                            :value="
-                                                selectedNcr.defectDescription
-                                            "
-                                            readonly
-                                        ></textarea>
-                                    </div>
-                                </div>
-                            </fieldset>
-
                             <!-- ENGINEERING DISPOSITION -->
-                            <fieldset class="form-section">
-                                <legend class="section-title">
+                            
+                                <legend class="ncr-section-heading">
+                                    <i class="fas fa-cogs" aria-hidden="true"></i>
                                     Review by CF Engineering
                                 </legend>
 
@@ -655,7 +634,7 @@ function cancelReview() {
                                             errors.engineeringDisposition
                                         }}
                                     </small>
-                                </fieldset>
+                                
 
                                 <fieldset class="form-section hidden-card" v-if="repairOrReworkSelected">
                                 <!-- <legend class="section-title">
@@ -711,13 +690,14 @@ function cancelReview() {
                                     }}
                                 </small>
                             </fieldset>
-                            </fieldset>
+                        </fieldset>
                             
                             
 
                             <!-- CUSTOMER NOTIFICATION -->
-                            <fieldset class="form-section">
-                                <legend class="section-title">
+                            
+                                <legend class="ncr-section-heading">
+                                    <i class="fas fa-bell" aria-hidden="true"></i>
                                     Customer Notification
                                 </legend>
 
@@ -832,11 +812,12 @@ function cancelReview() {
                                         {{ errors.customerMessage }}
                                     </small>
                                 </div>
-                            </fieldset>
+                            
 
                             <!-- DRAWING REVISION -->
-                            <fieldset class="form-section">
-                                <legend class="section-title">
+                            
+                                <legend class="ncr-section-heading">
+                                    <i class="fas fa-drafting-compass" aria-hidden="true"></i>
                                     Drawing Revision
                                 </legend>
 
@@ -903,7 +884,7 @@ function cancelReview() {
                                             errors.drawingUpdateRequired
                                         }}
                                     </small>
-                                </fieldset>
+                                
 
                                 <div
                                     v-if="drawingUpdateSelected"
@@ -1026,7 +1007,8 @@ function cancelReview() {
 
                             <!-- ENGINEERING APPROVAL -->
                             <fieldset class="form-section">
-                                <legend class="section-title">
+                                <legend class="ncr-section-heading">
+                                    <i class="fas fa-clipboard-check" aria-hidden="true"></i>
                                     Engineering Approval
                                 </legend>
 
@@ -1122,50 +1104,15 @@ function cancelReview() {
 
                                     </div>
 
-                                    <!-- Engineering confirmation -->
-                                    <div class="col-12 mt-3">
-                                        <div class="form-check">
-                                            <input
-                                                id="engineeringConfirmed"
-                                                v-model="engineeringReview.engineeringConfirmed"
-                                                type="checkbox"
-                                                class="form-check-input"
-                                            >
-
-                                            <label
-                                                for="engineeringConfirmed"
-                                                class="form-check-label"
-                                            >
-                                                I confirm that I have reviewed the information and that this Review is accurate.
-                                                <span class="required">*</span>
-                                            </label>
-                                        </div>
-                                    </div>
-                                    <small
-                                        v-if="errors.engineeringConfirmed"
-                                        class="text-danger d-block"
-                                    >
-                                        {{ errors.engineeringConfirmed }}
-                                    </small>
-
-                                    <!-- Purchasing email notification -->
-                                    <div class="col-12">
-                                        <div class="form-check">
-                                            <input
-                                                id="notifyPurchasing"
-                                                v-model="engineeringReview.notifyPurchasing"
-                                                type="checkbox"
-                                                class="form-check-input"
-                                            >
-
-                                            <label
-                                                for="notifyPurchasing"
-                                                class="form-check-label"
-                                            >
-                                                Send an email notification to the Purchasing department when submit.
-                                            </label>
-                                        </div>
-                                    </div>
+                                    
+                            <!-- Engineering review confirmation -->
+                            <NCRReviewConfirmation
+                                v-model="reviewConfirmed"
+                                v-model:allow-contact="allowContact"
+                                :error="confirmationError"
+                                message="An email notification will be sent to the Purchasing / Operations department upon submission."
+                                @update:model-value="confirmationError = ''"
+                            />
                                 </div>
                             </fieldset>
 
@@ -1175,19 +1122,39 @@ function cancelReview() {
                                 aria-live="polite"
                             ></p>
 
-                            <div class="action-buttons d-flex flex-wrap gap-3 mt-4">
-                                <button type="button" class="btn btn-primary" @click="openSubmitConfirmation">
-                                    Submit Review
-                                </button>
+                            
+                        <!-- ACTION BUTTONS - Shared NCR button styles and icons -->
+                        <div class="ncr-form-actions">
 
-                                <button type="button" class="btn btn-secondary" @click="cancelReview">
-                                    Cancel
-                                </button>
-                                <button type="button" class="btn btn-secondary" @click="saveEngineeringReview(true)">
-                                    Save as Draft
-                                    </button>
+                            <button
+                                type="button"
+                                class="btn btn-outline-secondary ncr-btn me-md-auto"
+                                @click="cancelReview"
+                            >
+                                <i class="fas fa-times" aria-hidden="true"></i>
+                                Cancel
+                            </button>
 
-                            </div>
+                            <button
+                                type="button"
+                                class="btn ncr-btn ncr-btn-secondary"
+                                @click="saveEngineeringReview(true)"
+                            >
+                                <i class="fas fa-save" aria-hidden="true"></i>
+                                Save as Draft
+                            </button>
+
+                            <button
+                                type="button"
+                                class="btn btn-primary ncr-btn"
+                                @click="openSubmitConfirmation"
+                            >
+                                <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                                Submit 
+                            </button>
+
+                        </div>
+
                         </form>
 
                     </div>
@@ -1198,83 +1165,18 @@ function cancelReview() {
     </main>
 
 <!-- SUBMIT CONFIRMATION MODAL -->
-<div
-    v-if="showSubmitConfirmation"
-    class="modal fade show d-block"
-    tabindex="-1"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="submitConfirmationTitle"
->
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow">
-
-            <div class="modal-header">
-                <h5
-                    id="submitConfirmationTitle"
-                    class="modal-title"
-                >
-                    <i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>
-                    Confirm Submission
-                </h5>
-
-                <button
-                    type="button"
-                    class="btn-close"
-                    aria-label="Close"
-                    @click="showSubmitConfirmation = false"
-                ></button>
-            </div>
-
-            <div class="modal-body text-center py-4">
-                <div class="mb-3">
-                    <i
-                        class="bi bi-send-check text-primary"
-                        style="font-size: 3rem;"
-                    ></i>
-                </div>
-
-                <h5>Are you sure you want to submit?</h5>
-
-                <p class="text-muted mb-2">
-                    Once submitted, this action cannot be undone.
-                </p>
-
-                <p class="mb-0">
-                    The NCR will be forwarded to the
-                    <strong>Purchasing department</strong>.
-                </p>
-            </div>
-
-            <div class="modal-footer justify-content-center">
-                <button
-                    type="button"
-                    class="btn btn-outline-secondary"
-                    @click="showSubmitConfirmation = false"
-                >
-                    Cancel
-                </button>
-
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    @click="confirmEngineeringSubmission"
-                >
-                    <i class="bi bi-check-circle me-1"></i>
-                    Confirm Submission
-                </button>
-            </div>
-
-        </div>
-    </div>
-</div>
-
-<!-- MODAL BACKDROP -->
-<div
-    v-if="showSubmitConfirmation"
-    class="modal-backdrop fade show"
-></div>
-
+<!-- Shared Engineering submission confirmation -->
+<NCRConfirmation
+    :open="showSubmitConfirmation"
+    title="Confirm Engineering Submission"
+    question="Are you sure you want to submit this engineering review?"
+    :ncr-number="selectedNcr?.ncrNumber"
+    :current-stage="selectedNcr?.stage || 'Engineering Review'"
+    next-stage="Operations Review"
+    message="The engineering review will be saved, and the NCR will be forwarded to Purchasing. An email notification will be sent to the department for further review."
+    @cancel="showSubmitConfirmation = false"
+    @confirm="confirmEngineeringSubmission"
+/>
 </template>
 
 <style scoped>
@@ -1314,5 +1216,11 @@ function cancelReview() {
     padding: 20px;
     margin: 12px 0 20px;
     border-bottom: 1px solid #CBD5E0;
+}
+/* Reduce unnecessary spacing between form sections */
+fieldset {
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: none;
 }
 </style>

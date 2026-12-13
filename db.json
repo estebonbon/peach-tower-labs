@@ -878,27 +878,33 @@
     }
   ],
   "demo-FinalReview": [
-    {
-      "id": "test-123",
-      "ncrNumber": "2026-test",
-      "dateCreated": "2026-12-06",
-      "status": "Active",
-      "Stage": "Final Review",
-      "valid": {
-        "reinspectionAcceptable": "yes",
-        "newNcrNumber": "N/A",
-        "ncrClosed": "yes",
-        "inspectorName": "John Smith",
-        "dateInspector": "2026-12-13"
-      },
-      "invalid": {
-        "reinspectionAcceptable": "",
-        "newNcrNumber": "",
-        "ncrClosed": "",
-        "inspectorName": "",
-        "dateInspector": ""
-      }
+  {
+    "id": "test-123",
+    "ncrNumber": "2026-test",
+    "dateCreated": "2026-12-06",
+    "status": "Active",
+    "stage": "Final Review",
+    "valid": {
+      "reinspectedAcceptable": "yes",
+      "newNcrNumber": "",
+      "inspectorName": "John Smith",
+      "inspectionDate": "2026-12-13",
+      "qualityDepartment": "John Smith",
+      "closureDate": "2026-12-13",
+      "reviewConfirmed": true,
+      "allowContact": true
+    },
+    "invalid": {
+      "reinspectedAcceptable": "",
+      "newNcrNumber": "",
+      "inspectorName": "",
+      "inspectionDate": "",
+      "qualityDepartment": "",
+      "closureDate": "",
+      "reviewConfirmed": false,
+      "allowContact": true
     }
-  ],
+  }
+],
   "$schema": "./node_modules/json-server/schema.json"
 }

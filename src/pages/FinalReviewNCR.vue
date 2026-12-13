@@ -3,6 +3,13 @@ import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import axios from 'axios';
 import { useToast } from 'vue-toastification';
+import NCRConfirmation from '../components/NCRConfirmation.vue';
+import { viewNCRReport } from '../functions/viewNCRReport.js';
+import NCRWorkflow from '../components/NCRWorkflow.vue';
+import NCRSummary from '../components/NCRSummary.vue';
+import DemoDataControls from '../components/DemoDataControls.vue';
+import { DEMO_NCR_ID, loadDemoDataset } from '../functions/demoData.js';
+import NCRReviewConfirmation from '../components/NCRReviewConfirmation.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -11,6 +18,17 @@ const ncr = ref(null);
 const loading = ref(true);
 const saving = ref(false);
 const error = ref('');
+// Control the final review confirmation popup.
+const showSubmitConfirmation = ref(false);
+// Review confirmation and contact preference
+const reviewConfirmed = ref(false);
+const allowContact = ref(true);
+const confirmationError = ref('');
+// Final Review demo controls
+const includeValidationErrors = ref(false);
+const isDemoRecord = computed(() =>
+    String(ncr.value?.id) === DEMO_NCR_ID
+);
 
 const form = reactive({
     reinspectedAcceptable: '',
@@ -66,6 +84,94 @@ watch(() => route.query.id, async (id, previousId, onCleanup) => {
     }
 }, { immediate: true });
 
+// Validate the final review before opening the confirmation popup.
+function openSubmitConfirmation() {
+    if (saving.value || !ncr.value) {
+        return;
+    }
+
+    error.value = '';
+
+    if (!form.inspectorName || !form.qualityDepartment) {
+        error.value = 'Please complete the required fields.';
+        return;
+    }
+
+    if (form.reinspectedAcceptable === 'no' && !form.newNcrNumber) {
+        error.value = 'Please enter the new NCR number.';
+        return;
+    }
+    // Ensure the employee confirms the accuracy of the review
+    confirmationError.value = '';
+
+    if (!reviewConfirmed.value) {
+        confirmationError.value =
+            'Please confirm that you have reviewed the information.';
+
+        document.getElementById('reviewConfirmed')?.focus();
+        return;
+    }
+    showSubmitConfirmation.value = true;
+}
+
+// Close the NCR after the user confirms.
+async function confirmFinalSubmission() {
+    await closeNcr();
+    showSubmitConfirmation.value = false;
+}
+
+// Preview the complete NCR without saving or closing it.
+function viewReport() {
+    if (!ncr.value) return;
+
+    // Include the current unsaved final review information.
+    const reportData = {
+        ...ncr.value,
+        finalReview: {
+            ...form,
+            ncrClosed: false
+        }
+    };
+
+    viewNCRReport(reportData, {
+        viewLabel: 'Final Quality Review'
+    });
+}
+// Load Final Review demo data with or without validation errors.
+async function loadFinalReviewDemo() {
+    try {
+        const demo = await loadDemoDataset(
+            'demo-FinalReview',
+            includeValidationErrors.value
+        );
+
+        // Populate all form fields.
+        Object.assign(form, {
+            reinspectedAcceptable: demo.reinspectedAcceptable ?? '',
+            newNcrNumber: demo.newNcrNumber ?? '',
+            inspectorName: demo.inspectorName ?? '',
+            inspectionDate: demo.inspectionDate ?? '',
+            qualityDepartment: demo.qualityDepartment ?? '',
+            closureDate: demo.closureDate ?? ''
+        });
+
+        // Leave accuracy unchecked when testing validation.
+        reviewConfirmed.value = !includeValidationErrors.value;
+        allowContact.value = true;
+
+        // Clear previous validation errors.
+        error.value = '';
+        confirmationError.value = '';
+
+        console.log('Include validation errors:', includeValidationErrors.value);
+        console.log('Loaded demo:', demo);
+
+    } catch (error) {
+        console.error('Failed to load Final Review demo data:', error);
+        toast.error('Could not load Final Review demo data.');
+    }
+}
+
 //Save the final Quality review and mark the NCR closed so it can be archived
 async function closeNcr() {
     if (saving.value || !ncr.value) return;
@@ -103,8 +209,14 @@ async function closeNcr() {
             status: 'Closed'
         });
 
-        toast.success('NCR closed.');
-        await router.push({ name: 'ncr-log' });
+        toast.success('NCR closed successfully!');
+
+        // Notify the relevant departments that the NCR is closed.
+        toast.info(
+            'An email notification will be sent to the All departments confirming NCR closure.'
+        );
+
+await router.push({ name: 'ncr-log' });
     } catch {
         error.value = 'Could not close the NCR. Try again.';
     } finally {
@@ -125,45 +237,67 @@ async function closeNcr() {
                     </p>
                 </div>
             </header>
-
+            <!-- NCR workflow progress -->
+            <NCRWorkflow
+                v-if="ncr"
+                :stage="ncr.stage"
+                :engineering-required="
+                    ncr.qualityInspector?.engineeringRequired
+                    ?? ncr.engineeringRequired
+                "
+            />
             <p v-if="loading" role="status">Loading NCR…</p>
             <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
 
             <template v-if="ncr">
+                <!-- Report and Details buttons -->
+                <div v-if="ncr" class="d-flex justify-content-end flex-wrap gap-2 mb-4">
+
+                    <button
+                        type="button"
+                        class="btn ncr-btn ncr-btn-secondary"
+                        @click="viewReport"
+                    >
+                        <i class="fas fa-file-pdf" aria-hidden="true"></i>
+                        View Report
+                    </button>
+
+                    <RouterLink
+                        :to="{ name: 'details', query: { id: ncr.id } }"
+                        class="btn btn-primary ncr-btn"
+                    >
+                        <i class="fas fa-eye" aria-hidden="true"></i>
+                        View Details
+                    </RouterLink>
+
+                </div>
+                <!-- Final Review demo controls -->
+                <DemoDataControls
+                    v-if="isDemoRecord"
+                    class="mb-4"
+                    v-model:include-validation-errors="includeValidationErrors"
+                    @load="loadFinalReviewDemo"
+                />
                 <p class="required-note">
                     <span class="required">*</span> Required field
                 </p>
 
-                <form @submit.prevent="closeNcr">
-                    <fieldset class="form-section">
-                        <legend class="section-title">NCR Information</legend>
+                <!-- Read-only summary of the NCR awaiting closure -->
+                <NCRSummary
+                    v-if="ncr"
+                    :key="ncr.id"
+                    :ncr="ncr"
+                />
 
-                        <div class="row g-3 align-items-end">
-                            <div class="col-12 col-md-6">
-                                <label for="reviewNcrNumber" class="form-label">NCR Number</label>
-                                <input
-                                    id="reviewNcrNumber"
-                                    :value="ncr.ncrNumber"
-                                    class="form-control"
-                                    readonly
-                                >
-                            </div>
-                            <div class="col-12 col-md-6">
-                                <RouterLink
-                                    :to="{ name: 'details', query: { id: ncr.id } }"
-                                    class="btn btn-secondary"
-                                >
-                                    View NCR Details
-                                </RouterLink>
-                            </div>
-                        </div>
-                    </fieldset>
-
+                <form @submit.prevent="openSubmitConfirmation">
                     <fieldset class="form-section" :disabled="saving">
-                        <legend class="section-title">Re-inspection</legend>
+                        <legend class="ncr-section-heading">
+                            <i class="fas fa-clipboard-check" aria-hidden="true"></i>
+                            Re-inspection
+                        </legend>
 
                         <div class="row g-3">
-                            <div class="col-12 col-md-6">
+                            <div class="col-12 col-md-4">
                                 <label for="reinspectedAcceptable" class="form-label">
                                     Re-Inspected Acceptable? <span class="required">*</span>
                                 </label>
@@ -192,9 +326,7 @@ async function closeNcr() {
                                 >
                             </div>
 
-                            <div class="col-12">
-                                <div class="row g-3">
-                                    <div class="col-12 col-md-6">
+                                    <div class="col-12 col-md-4">
                                         <label for="inspectorName" class="form-label">
                                             Inspector's Name <span class="required">*</span>
                                         </label>
@@ -205,7 +337,7 @@ async function closeNcr() {
                                             required
                                         >
                                     </div>
-                                    <div class="col-12 col-md-6">
+                                    <div class="col-12 col-md-4">
                                         <label for="inspectionDate" class="form-label">
                                             Inspection Date <span class="required">*</span>
                                         </label>
@@ -217,13 +349,14 @@ async function closeNcr() {
                                             required
                                         >
                                     </div>
-                                </div>
-                            </div>
-                        </div>
+                                </div>  
                     </fieldset>
 
                     <fieldset class="form-section" :disabled="saving">
-                        <legend class="section-title">Quality Closeout</legend>
+                        <legend class="ncr-section-heading">
+                            <i class="fas fa-check-circle" aria-hidden="true"></i>
+                            Quality Closeout
+                        </legend>
 
                         <div class="row g-3">
                             <div class="col-12 col-md-6">
@@ -249,30 +382,43 @@ async function closeNcr() {
                                     required
                                 >
                             </div>
-                            <div class="col-12">
-                                <div class="form-check">
-                                    <input
-                                        id="ncrClosed"
-                                        type="checkbox"
-                                        class="form-check-input"
-                                        required
-                                    >
-                                    <label for="ncrClosed" class="form-check-label">
-                                        Confirm NCR closure <span class="required">*</span>
-                                    </label>
-                                </div>
-                            </div>
+                            <!-- Final review and closure confirmation -->
+                            <NCRReviewConfirmation
+                                v-model="reviewConfirmed"
+                                v-model:allow-contact="allowContact"
+                                :error="confirmationError"
+                                confirmation-text="I confirm that I have reviewed the information, that this review is accurate, and that the NCR is ready for closure."
+                                message="An email notification will be sent to all relevant departments confirming NCR closure."
+                                @update:model-value="confirmationError = ''"
+                            />
                         </div>
                     </fieldset>
 
-                    <div class="action-buttons d-flex flex-wrap gap-3 mt-4">
-                        <button type="submit" class="btn btn-primary" :disabled="saving">
-                            {{ saving ? 'Closing…' : 'Close NCR' }}
-                        </button>
-                        <RouterLink :to="{ name: 'ncr-log' }" class="btn btn-secondary">
-                            Back to NCR Log
-                        </RouterLink>
-                    </div>
+                    
+                <!-- ACTION BUTTONS - Shared NCR button styles and icons -->
+                <div class="ncr-form-actions">
+
+                    <RouterLink
+                        :to="{ name: 'ncr-log' }"
+                        class="btn btn-outline-secondary ncr-btn me-md-auto"
+                    >
+                        <i class="fas fa-arrow-left" aria-hidden="true"></i>
+                        Back to NCR Log
+                    </RouterLink>
+
+                    <button
+                        type="submit"
+                        class="btn btn-success ncr-btn"
+                        :disabled="saving"
+                    >
+                        <i
+                            :class="saving ? 'fas fa-spinner fa-spin' : 'fas fa-check-circle'"
+                            aria-hidden="true"
+                        ></i>
+                        {{ saving ? 'Closing…' : 'Close NCR' }}
+                    </button>
+                </div>
+
                 </form>
             </template>
 
@@ -285,4 +431,30 @@ async function closeNcr() {
             </RouterLink>
         </section>
     </main>
+    <!-- Shared final review confirmation popup -->
+    <NCRConfirmation
+        :open="showSubmitConfirmation"
+        title="Confirm NCR Closure"
+        question="Are you sure you want to close this NCR?"
+        :ncr-number="ncr?.ncrNumber"
+        current-stage="Final Review"
+        next-stage="Completed"
+        message="The final quality review will be saved, and the NCR will be marked as Closed. The completed report will be available for viewing and archiving."
+        confirm-text="Close NCR"
+        icon="fas fa-check-circle text-success"
+        :busy="saving"
+        :show-report="true"
+        @view-report="viewReport"
+        @cancel="showSubmitConfirmation = false"
+        @confirm="confirmFinalSubmission"
+    />
 </template>
+<style scoped>
+/* Remove fieldset borders while preserving accessibility */
+fieldset {
+    border: none;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+}
+</style>

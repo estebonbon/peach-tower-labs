@@ -5,6 +5,10 @@ import { useToast } from 'vue-toastification';
 import axios from 'axios';
 import { DEMO_NCR_ID, loadDemoDataset } from '../functions/demoData.js';
 import DemoDataControls from '../components/DemoDataControls.vue';
+import NCRConfirmation from '../components/NCRConfirmation.vue';
+import NCRWorkflow from '../components/NCRWorkflow.vue';
+import NCRSummary from '../components/NCRSummary.vue';
+import NCRReviewConfirmation from '../components/NCRReviewConfirmation.vue';
 
 const toast = useToast();
 const route = useRoute();
@@ -15,6 +19,13 @@ const ncrForms = ref([]);
 const selectedNcrId = ref('');
 const today = new Date().toLocaleDateString('en-CA');
 const includeValidationErrors = ref(false);
+// Review confirmation and contact preference
+const reviewConfirmed = ref(false);
+const allowContact = ref(true);
+const confirmationError = ref('');
+
+// Control the Purchasing submission confirmation popup.
+const showSubmitConfirmation = ref(false);
 
 const ncr = reactive({
     id: '',
@@ -87,6 +98,10 @@ async function loadOperationsDemo() {
         );
         Object.assign(purchasingReview, demo);
         clearErrors();
+        // Automatically check the demo confirmations.
+        reviewConfirmed.value = true;
+        allowContact.value = true;
+        confirmationError.value = '';
     } catch (error) {
         console.error('Failed to load Purchasing / Operations demo data:', error);
         toast.error('Could not load Purchasing / Operations demo data.');
@@ -193,6 +208,36 @@ function focusFirstError() {
     }
 }
 
+// Validate the review before opening the confirmation popup.
+function openSubmitConfirmation() {
+    if (!canEditReview.value || !selectedNcr.value) {
+        return;
+    }
+
+    if (!validateReview()) {
+        toast.error('Please correct the required fields.');
+        focusFirstError();
+        return;
+    }
+    // Ensure the employee confirms the accuracy of the review
+    confirmationError.value = '';
+
+    if (!reviewConfirmed.value) {
+        confirmationError.value =
+            'Please confirm that you have reviewed the information.';
+
+        document.getElementById('reviewConfirmed')?.focus();
+        return;
+    }
+    showSubmitConfirmation.value = true;
+}
+
+// Save the review after the user confirms.
+async function confirmOperationsSubmission() {
+    showSubmitConfirmation.value = false;
+    await saveReview(false);
+}
+
 async function saveReview(isDraft = false) {
     if (!canEditReview.value) {
         toast.error('Purchasing reviews can only be saved from Operations Review or Operations Draft.');
@@ -246,11 +291,19 @@ async function saveReview(isDraft = false) {
         );
 
         toast.success(
-            `${isDraft ? 'Purchasing progress' : 'Purchasing review'} for ${selectedNcr.value.ncrNumber} was saved.`
+            isDraft
+                ? 'Purchasing / Operations review saved as draft!'
+                : 'Purchasing / Operations review submitted successfully!'
         );
+
         if (isDraft) {
             await getNcrForms();
         } else {
+            // Notify the Quality Inspector for final review.
+            toast.info(
+                'An email notification will be sent to the Quality Inspection Department for final review.'
+            );
+
             await router.push({ name: 'ncr-log' });
         }
     } catch (error) {
@@ -299,48 +352,50 @@ function cancelReview() {
                             </div>
                         </header>
 
+                        <!-- NCR workflow progress -->
+                        <NCRWorkflow
+                            v-if="selectedNcr"
+                            :stage="selectedNcr.stage"
+                            :engineering-required="
+                                selectedNcr.qualityInspector?.engineeringRequired
+                                ?? selectedNcr.engineeringRequired
+                            "
+                        />
                         <DemoDataControls
                             v-if="isDemoRecord && canEditReview"
                             class="mb-4"
                             v-model:include-validation-errors="includeValidationErrors"
                             @load="loadOperationsDemo"
                         />
-
+                        
+                        <!-- View Details button for the selected NCR -->
+                        <div class="d-flex justify-content-end mb-4">
+                            <RouterLink
+                                v-if="selectedNcr"
+                                :to="{ name: 'details', query: { id: selectedNcr.id } }"
+                                class="btn btn-primary ncr-btn"
+                            >
+                                <i class="fas fa-eye" aria-hidden="true"></i>
+                                View Details
+                            </RouterLink>
+                        </div>
                         <p class="required-note">
                             <span class="required">*</span> Required field
                         </p>
+                        <!-- Read-only summary of the selected NCR -->
+                        <NCRSummary
+                            v-if="selectedNcr"
+                            :key="selectedNcr.id"
+                            :ncr="selectedNcr"
+                        />
 
-                        <form novalidate @submit.prevent>
-                            <fieldset class="form-section">
-                                <legend class="section-title">NCR Information</legend>
-                                <div class="row g-3">
-                                    <div class="col-12 col-md-9">
-                                        <input
-                                            id="selectedNcrId"
-                                            class="form-control"
-                                            type="text"
-                                            :value="`${selectedNcr?.ncrNumber || ''}${selectedNcr ? ' - ' + (selectedNcr.qualityInspector?.supplier || 'Unknown supplier') : ''}`"
-                                            readonly
-                                        >
-                                        <small v-if="!selectedNcr" class="text-secondary d-block mt-2">
-                                            Open this page using Create Ops or Edit Ops from the NCR Log.
-                                        </small>
-                                        <small v-if="errors.selectedNcrId" class="text-danger d-block mt-2">
-                                            {{ errors.selectedNcrId }}
-                                        </small>
-                                    </div>
-                                    <div v-if="selectedNcr" class="col-12 col-md-3 d-flex align-items-end justify-content-md-end">
-                                        <span class="badge rounded-pill" :class="selectedNcr.status === 'Active' ? 'bg-success' : 'bg-secondary'">
-                                            {{ selectedNcr.status }}
-                                        </span>
-                                    </div>
-
-                                </div>
-                            </fieldset>
-
+                        <form novalidate @submit.prevent="openSubmitConfirmation">    
                             <template v-if="canEditReview">
-                            <fieldset class="form-section">
-                                <legend class="section-title">Purchasing's Preliminary Decision</legend>
+                            
+                                <legend class="ncr-section-heading">
+                                    <i class="fas fa-shopping-cart" aria-hidden="true"></i>
+                                    Purchasing's Preliminary Decision
+                                </legend>
                                 <label for="purchasingDecision" class="form-label">
                                     Purchasing Decision <span class="required">*</span>
                                 </label>
@@ -360,10 +415,13 @@ function cancelReview() {
                                 <small v-if="errors.purchasingDecision" class="text-danger d-block mt-2">
                                     {{ errors.purchasingDecision }}
                                 </small>
-                            </fieldset>
+                         
 
-                            <fieldset class="form-section">
-                                <legend class="section-title">Corrective Action Report (CAR)</legend>
+                           
+                                <legend class="ncr-section-heading">
+                                    <i class="fas fa-clipboard-list" aria-hidden="true"></i>
+                                    Corrective Action
+                                </legend>
                                 <fieldset>
                                     <legend class="form-label fs-6">
                                         Was a CAR raised? <span class="required">*</span>
@@ -398,10 +456,13 @@ function cancelReview() {
                                     >
                                     <small v-if="errors.carNumber" class="text-danger d-block mt-2">{{ errors.carNumber }}</small>
                                 </div>
-                            </fieldset>
+                          
 
-                            <fieldset class="form-section">
-                                <legend class="section-title">Follow-Up</legend>
+                         
+                                <legend class="ncr-section-heading">
+                                    <i class="fas fa-calendar-check" aria-hidden="true"></i>
+                                    Follow-up Requirements
+                                </legend>
                                 <fieldset>
                                     <legend class="form-label fs-6">
                                         Follow-Up Required? <span class="required">*</span>
@@ -455,10 +516,12 @@ function cancelReview() {
                                         <small v-if="errors.expectedDate" class="text-danger d-block mt-2">{{ errors.expectedDate }}</small>
                                     </div>
                                 </div>
-                            </fieldset>
+                            
 
-                            <fieldset class="form-section">
-                                <legend class="section-title">Operations Manager</legend>
+                                <legend class="ncr-section-heading">
+                                    <i class="fas fa-clipboard-check" aria-hidden="true"></i>
+                                    Operations Approval
+                                </legend>
                                 <div class="row g-3">
                                     <div class="col-12 col-md-7">
                                         <label for="operationsManagerName" class="form-label">
@@ -485,20 +548,46 @@ function cancelReview() {
                                         >
                                         <small v-if="errors.operationsManagerDate" class="text-danger d-block mt-2">{{ errors.operationsManagerDate }}</small>
                                     </div>
+                                    <!-- Operations review confirmation -->
+                                    <NCRReviewConfirmation
+                                        v-model="reviewConfirmed"
+                                        v-model:allow-contact="allowContact"
+                                        :error="confirmationError"
+                                        message="An email notification will be sent to the Quality department for final review upon submission."
+                                        @update:model-value="confirmationError = ''"
+                                    />
                                 </div>
-                            </fieldset>
+                         
+                          
+                        <!-- ACTION BUTTONS - Shared NCR button styles and icons -->
+                        <div class="ncr-form-actions">
 
-                            <div class="action-buttons d-flex flex-wrap gap-3 mt-4">
-                                <button type="button" class="btn btn-primary" @click="saveReview(false)">
-                                    Submit Review
-                                </button>
-                                <button type="button" class="btn btn-secondary" @click="cancelReview">
-                                    Cancel
-                                </button>
-                                <button type="button" class="btn btn-secondary" @click="saveReview(true)">
-                                    Save as Draft
-                                </button>
-                            </div>
+                            <button
+                                type="button"
+                                class="btn btn-outline-secondary ncr-btn me-md-auto"
+                                @click="cancelReview"
+                            >
+                                <i class="fas fa-times" aria-hidden="true"></i>
+                                Cancel
+                            </button>
+
+                            <button
+                                type="button"
+                                class="btn ncr-btn ncr-btn-secondary"
+                                @click="saveReview(true)"
+                            >
+                                <i class="fas fa-save" aria-hidden="true"></i>
+                                Save as Draft
+                            </button>
+
+                            <button
+                                type="submit"
+                                class="btn btn-primary ncr-btn"
+                            >
+                                <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                                Submit
+                            </button>
+                        </div>
                             </template>
                             <p v-else-if="selectedNcr" class="alert alert-info" role="status">
                                 Purchasing review fields are available only during Operations Review.
@@ -508,6 +597,19 @@ function cancelReview() {
                     </div>
                 </section>
             </div>
-        </div>
-    </main>
+        </div>  
+    
+        <!-- Shared Purchasing / Operations submission confirmation -->
+        <NCRConfirmation
+            :open="showSubmitConfirmation"
+            title="Confirm Operations Submission"
+            question="Are you sure you want to submit this Purchasing / Operations review?"
+            :ncr-number="selectedNcr?.ncrNumber"
+            :current-stage="selectedNcr?.stage || 'Operations Review'"
+            next-stage="Final Review"
+            message="The Purchasing review will be saved, and the NCR will be forwarded to the Quality Inspector. An email notification will be sent for final review and closure."
+            @cancel="showSubmitConfirmation = false"
+            @confirm="confirmOperationsSubmission"
+        />
+    </main>  
 </template>

@@ -7,6 +7,9 @@ import { validateNCR } from '../functions/validateNCR.js';
 import { DEMO_NCR_ID, DEMO_NCR_NUMBER, loadDemoDataset } from '../functions/demoData.js';
 import DemoDataControls from '../components/DemoDataControls.vue';
 import axios from 'axios';
+import NCRConfirmation from '../components/NCRConfirmation.vue';
+import NCRWorkflow from '../components/NCRWorkflow.vue';
+import NCRReviewConfirmation from '../components/NCRReviewConfirmation.vue';
 
 onMounted(async () => {
     getEmployees();
@@ -23,6 +26,12 @@ const router = useRouter();
 const generatedNCR = ref(null); //Create a box, that vue will keep track of
 const includeValidationErrors = ref(false);
 const isDemoRecord = ref(false);
+// Control the QI submission confirmation popup.
+const showSubmitConfirmation = ref(false);
+// Review confirmation and contact preference
+const reviewConfirmed = ref(false);
+const allowContact = ref(true);
+const confirmationError = ref('');
 
 // Employee dropdown data
 const employees = ref([]);
@@ -70,6 +79,10 @@ async function loadQualityDemo() {
         });
         isDemoRecord.value = true;
         Object.keys(errors).forEach(key => delete errors[key]);
+        // Automatically check the demo confirmations.
+        reviewConfirmed.value = true;
+        allowContact.value = true;
+        confirmationError.value = '';
     } catch (error) {
         console.error('Failed to load Quality Inspector demo data:', error);
         toast.error('Could not load Quality Inspector demo data.');
@@ -95,12 +108,55 @@ const ncr = reactive({
     previousNcrNumber: null
 });
 
+// Validate the form before opening the confirmation popup.
+function openSubmitConfirmation() {
+    // Clear previous validation errors.
+    Object.keys(errors).forEach(key => delete errors[key]);
+
+    Object.assign(errors, validateNCR(ncr));
+
+    if (Object.keys(errors).length > 0) {
+        toast.error('Please correct the required fields.');
+
+        const firstError = Object.keys(errors)[0];
+        const input = document.getElementById(firstError);
+
+        if (input) {
+            input.scrollIntoView({
+                behavior: 'smooth',
+                block: 'center'
+            });
+
+            input.focus({ preventScroll: true });
+        }
+
+        return;
+    }
+    // Ensure the employee confirms the accuracy of the review
+    confirmationError.value = '';
+
+    if (!reviewConfirmed.value) {
+        confirmationError.value =
+            'Please confirm that you have reviewed the information.';
+
+        document.getElementById('reviewConfirmed')?.focus();
+        return;
+    }
+    showSubmitConfirmation.value = true;
+}
+
+// Save the NCR after the user confirms.
+async function confirmQISubmission() {
+    showSubmitConfirmation.value = false;
+    await saveNCR(false);
+}
+
 //This saves the NCR to the db.json file
 async function saveNCR(isDraft = false) {
     try {
         //1 Validate the form first
         const validationErrors = validateNCR(ncr); // Passes the current ncr values from the v-model created form above into the method, which is on another file
-        const isComplete = Object.keys(validationErrors).length === 0;
+        // const isComplete = Object.keys(validationErrors).length === 0;
         
         // Clear old errors
         Object.keys(errors).forEach(key => delete errors[key]);
@@ -158,32 +214,58 @@ async function saveNCR(isDraft = false) {
             id: generated.id,
             ncrNumber: generated.ncrNumber,
             status: 'Active',
-            stage: isDemoRecord.value
-                ? isDraft ? 'QI Review' : 'Engineering Review'
-                : !isComplete
-                ? 'QI Started'
+            // stage: isDemoRecord.value
+            //     ? isDraft ? 'QI Review' : 'Engineering Review'
+            //     : !isComplete
+            //     ? 'QI Started'
+            //     : ncr.engineeringRequired === 'yes'
+            //         ? 'Start Engineering'
+            //         : 'QI Complete',
+
+            // QI stage fix: Keep drafts in QI Review and skip Engineering if not required.
+            stage: isDraft
+                ? 'QI Review'
                 : ncr.engineeringRequired === 'yes'
-                    ? 'Start Engineering'
-                    : 'QI Complete',
-            ...(isDemoRecord.value ? {
-                qualityInspector: {
-                    employeeId: ncr.employeeId,
-                    supplier: ncr.supplier,
-                    productId: ncr.productId,
-                    itemDescription: ncr.itemDescription,
-                    processApplicable: ncr.processApplicable,
-                    poOrProdNum: ncr.poOrProdNum,
-                    salesOrderNumber: ncr.salesOrderNumber,
-                    previousNcrNumber: ncr.previousNcrNumber,
-                    defectDescription: ncr.defectDescription,
-                    quantityReceived: ncr.quantityReceived,
-                    quantityDefective: ncr.quantityDefective,
-                    itemMarkedNonconforming: ncr.itemMarkedNonconforming,
-                    engineeringRequired: ncr.engineeringRequired
-                },
-                engineering: {},
-                operations: {}
-            } : {})
+                    ? 'Engineering Review'
+                    : 'Operations Review',
+        //     ...(isDemoRecord.value ? {
+        //         qualityInspector: {
+        //             employeeId: ncr.employeeId,
+        //             supplier: ncr.supplier,
+        //             productId: ncr.productId,
+        //             itemDescription: ncr.itemDescription,
+        //             processApplicable: ncr.processApplicable,
+        //             poOrProdNum: ncr.poOrProdNum,
+        //             salesOrderNumber: ncr.salesOrderNumber,
+        //             previousNcrNumber: ncr.previousNcrNumber,
+        //             defectDescription: ncr.defectDescription,
+        //             quantityReceived: ncr.quantityReceived,
+        //             quantityDefective: ncr.quantityDefective,
+        //             itemMarkedNonconforming: ncr.itemMarkedNonconforming,
+        //             engineeringRequired: ncr.engineeringRequired
+        //         },
+        //         engineering: {},
+        //         operations: {}
+        //     } : {})
+        // };
+         // Save Quality Inspector data for both normal and demo NCRs.
+            qualityInspector: {
+                employeeId: ncr.employeeId,
+                supplier: ncr.supplier,
+                productId: ncr.productId,
+                itemDescription: ncr.itemDescription,
+                processApplicable: ncr.processApplicable,
+                poOrProdNum: ncr.poOrProdNum,
+                salesOrderNumber: ncr.salesOrderNumber,
+                previousNcrNumber: ncr.previousNcrNumber,
+                defectDescription: ncr.defectDescription,
+                quantityReceived: ncr.quantityReceived,
+                quantityDefective: ncr.quantityDefective,
+                itemMarkedNonconforming: ncr.itemMarkedNonconforming,
+                engineeringRequired: ncr.engineeringRequired
+            },
+            engineering: {},
+            operations: {}
         };
 
         // Replace empty optional fields with N/A
@@ -206,16 +288,26 @@ async function saveNCR(isDraft = false) {
 
         console.log(response.data);
 
-        toast.success(`NCR ${generated.ncrNumber} successfully created!`);
+        toast.success(
+            isDraft
+                ? `NCR ${generated.ncrNumber} saved as draft!`
+                : `NCR ${generated.ncrNumber} submitted successfully!`
+        );
 
-        if (ncr.engineeringRequired === 'yes') {
-            toast.info('Email notification sent to Engineering Department.');
-        }
-
+        // Notify the next department and return to the NCR Log.
         if (!isDraft) {
+            const department = ncr.engineeringRequired === 'yes'
+                ? 'Engineering Department'
+                : 'Purchasing Department';
+
+            toast.info(
+                `An email notification will be sent to the ${department} for review.`
+            );
+
             await router.push({ name: 'ncr-log' });
             return;
         }
+
 
         resetNCR();
 
@@ -251,6 +343,11 @@ async function saveNCR(isDraft = false) {
                 </p>
               </div>
             </header>
+            <!-- NCR workflow progress -->
+            <NCRWorkflow
+                stage="QI Review"
+                :engineering-required="ncr.engineeringRequired"
+            />
 
             <div class="mb-4">
               <DemoDataControls
@@ -263,14 +360,16 @@ async function saveNCR(isDraft = false) {
               <span class="required">*</span> Required field
             </p>
 
-            <form id="create-form" @submit.prevent="saveNCR(false)" novalidate>
+            <form id="create-form" @submit.prevent="openSubmitConfirmation" novalidate>
 
               <!-- REPORT INFORMATION -->
-              <fieldset class="form-section">
-                <legend class="section-title">Report Information</legend>
+              
+                <legend class="ncr-section-heading">
+                  <i class="fas fa-clipboard-list" aria-hidden="true"></i>
+                  NCR Information</legend>
 
                 <div class="row g-3">
-                  <div class="col-12 col-md-6">
+                  <div class="col-12 col-md-4">
                     <label for="ncrNumber" class="form-label">NCR Number</label>
                     <input
                       type="text"
@@ -283,7 +382,7 @@ async function saveNCR(isDraft = false) {
                     >
                   </div>
 
-                  <div class="col-12 col-md-6">
+                  <div class="col-12 col-md-4">
                     <label for="dateCreated" class="form-label">Date Created</label>
                     <input
                       type="date"
@@ -295,7 +394,7 @@ async function saveNCR(isDraft = false) {
                     >
                   </div>
 
-                  <div class="col-12 col-md-6">
+                  <div class="col-12 col-md-4">
                     <label for="employeeId" class="form-label">
                       Employee <span class="required">*</span>
                     </label>
@@ -322,11 +421,14 @@ async function saveNCR(isDraft = false) {
                     </small>
                   </div>
                 </div>
-              </fieldset>
+            
 
               <!-- SUPPLIER & PRODUCT INFORMATION -->
-              <fieldset class="form-section">
-                <legend class="section-title">Supplier &amp; Product Information</legend>
+              
+                <legend class="ncr-section-heading">
+                  <i class="fas fa-box" aria-hidden="true"></i>
+                  Supplier &amp; Product Information
+                </legend>
 
                 <div class="row g-3">
                   <div class="col-12 col-md-6">
@@ -422,11 +524,13 @@ async function saveNCR(isDraft = false) {
                     >
                   </div>
                 </div>
-              </fieldset>
 
               <!-- DEFECT INFORMATION -->
-              <fieldset class="form-section">
-                <legend class="section-title">Defect Information</legend>
+       
+                <legend class="ncr-section-heading">
+                  <i class="fas fa-exclamation-triangle" aria-hidden="true"></i>
+                  Defect Information
+                </legend>
                 <div class="row g-3">
 
                   <div class="col-12 col-md-4">
@@ -522,11 +626,14 @@ async function saveNCR(isDraft = false) {
                     <small v-if="errors.defectDescription" class="text-danger">{{ errors.defectDescription }}</small>
                   </div>
                 </div>  
-              </fieldset>
+
 
               <!-- ENGINEERING REVIEW -->
-              <fieldset class="form-section">
-                <legend class="section-title">Engineering Review</legend>
+              
+                <legend class="ncr-section-heading">
+                  <i class="fas fa-cogs" aria-hidden="true"></i>
+                  Engineering Review
+                </legend>
 
                 <div class="row g-3">
                   <div class="col-12 col-md-6">
@@ -610,8 +717,19 @@ async function saveNCR(isDraft = false) {
                       </div>
                     </fieldset>
                   </div>
+                  <NCRReviewConfirmation
+                    v-model="reviewConfirmed"
+                    v-model:allow-contact="allowContact"
+                    :error="confirmationError"
+                    :message="ncr.engineeringRequired === 'yes'
+                        ? 'An email notification will be sent to the Engineering department after submission.'
+                        : ncr.engineeringRequired === 'no'
+                            ? 'An email notification will be sent to the Purchasing / Operations department after submission.'
+                            : 'An email notification will be sent to the appropriate department after submission.'"
+                    @update:model-value="confirmationError = ''"
+                />
                 </div>
-              </fieldset>
+                <!-- Review confirmation -->
 
               <!-- FORM MESSAGES -->
               <p
@@ -621,25 +739,57 @@ async function saveNCR(isDraft = false) {
                 aria-live="polite"
               ></p>
 
-              <!-- ACTION BUTTONS -->
-              <div class="action-buttons d-flex flex-wrap gap-3 mt-4">
-                <button type="submit" class="btn btn-primary">
-                  
-                  Submit
-                </button>
-                <!-- Remember a false saveNCR(false) means everything will be validated, this says false so it will skip validation -->
-                <button type="button" class="btn btn-secondary" @click="saveNCR(true)">
-                  
-                  Save as Draft
-                </button>
+             <!-- ACTION BUTTONS - Shared NCR button styles -->
+              <div class="ncr-form-actions">
+
+                  <RouterLink
+                    :to="{ name: 'ncr-log' }"
+                    class="btn btn-outline-secondary ncr-btn me-md-auto"
+                >
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                    Cancel
+                </RouterLink>
+
+                  <button
+                      type="button"
+                      class="btn ncr-btn ncr-btn-secondary"
+                      @click="saveNCR(true)"
+                  >
+                      <i class="fas fa-save" aria-hidden="true"></i>
+                      Save as Draft
+                  </button>
+
+                  <button type="submit" class="btn btn-primary ncr-btn">
+                      <i class="fas fa-paper-plane" aria-hidden="true"></i>
+                      Submit
+                  </button>
+
               </div>
 
             </form>
         </section>
       </div>
     </div>
+      <!-- Shared Quality Inspection submission confirmation -->
+<NCRConfirmation
+    :open="showSubmitConfirmation"
+    title="Confirm QI Submission"
+    question="Are you sure you want to submit this quality inspection?"
+    :ncr-number="ncr.ncrNumber"
+    current-stage="QI Review"
+    :next-stage="ncr.engineeringRequired === 'yes'
+        ? 'Engineering Review'
+        : 'Operations Review'"
+    :message="ncr.engineeringRequired === 'yes'
+        ? 'The quality inspection will be saved, and the NCR will be forwarded to Engineering. An email notification will be sent to the Engineering Department for review.'
+        : 'Engineering review is not required. The NCR will be forwarded directly to Purchasing, and an email notification will be sent to the department for review.'"
+    @cancel="showSubmitConfirmation = false"
+    @confirm="confirmQISubmission"
+/>
+
   </main>
 </template>
+
 
 <style scoped>
 .content {
@@ -669,5 +819,11 @@ async function saveNCR(isDraft = false) {
 .action-buttons .btn-primary:hover {
     background: #285779;
     border-color: #285779;
+}
+/* Compact spacing between form sections */
+fieldset {
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: none;
 }
 </style>

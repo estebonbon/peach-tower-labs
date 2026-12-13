@@ -1,31 +1,71 @@
-
 <script setup>
 import { ref, onMounted, computed, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import axios from 'axios';
-import crossfireLogo from '../../images/Crossfire Logo - no bkgd.png';
+import NCRWorkflow from '../components/NCRWorkflow.vue';
+import { viewNCRReport } from '../functions/viewNCRReport.js'; 
 
 const ncr = ref(null);
 const employee = ref(null);
 const loading = ref(true);
 const error = ref('');
-const selectedView = ref('inspector');
+const opened = ref(['quality']);
 
 const route = useRoute();
 const ncrId = computed(() => route.query.id);
 const isArchived = computed(() => route.name === 'archive-details');
 
 const engineeringRequired = computed(() => {
-    const value = ncr.value?.qualityInspector?.engineeringRequired;
+    const value = inspector.value.engineeringRequired;
 
     return value === true ||
         String(value).trim().toLowerCase() === 'yes';
 });
 
-const isEngineerView = computed(() => {
-    return engineeringRequired.value &&
-        selectedView.value === 'engineer';
+
+
+const inspector = computed(() => ({ ...Object.fromEntries(Object.entries(ncr.value || {}).filter(([key]) => !['qualityInspector', 'engineering', 'operations', 'finalReview'].includes(key))), ...ncr.value?.qualityInspector }));
+
+// Use the saved workflow stage, including archived and legacy records.
+const workflowStage = computed(() => {
+    if (isArchived.value || ['Closed', 'Archived'].includes(ncr.value?.status)) return 'Completed';
+    const aliases = { 'QI Complete': 'Operations Review', 'Start Engineering': 'Engineering Review' };
+    return aliases[ncr.value?.stage] || ncr.value?.stage || 'QI Review';
 });
+const stageIndex = computed(() => ({
+    'QI Review': 0, 'QI Started': 0, 'Engineering Review': 1,
+    'Engineering Draft': 1, 'Operations Review': 2, 'Operations Draft': 2,
+    'Final Review': 3, 'Completed': 4
+}[workflowStage.value] ?? -1));
+const canEdit = computed(() => !isArchived.value && ncr.value?.status === 'Active' && ['QI Review', 'QI Started'].includes(ncr.value?.stage));
+const departmentKeys = ['quality', 'engineering', 'operations', 'final'];
+function departmentStatus(key) {
+    const index = departmentKeys.indexOf(key);
+    const requirement = String(inspector.value.engineeringRequired).trim().toLowerCase();
+    if (key === 'engineering' && ['no', 'false'].includes(requirement)) return 'Not Required';
+    if (key === 'engineering' && !engineeringRequired.value) return 'Not Recorded';
+    if (stageIndex.value < 0) return 'Unknown';
+    if (stageIndex.value > index) return 'Completed';
+    return stageIndex.value === index ? 'In Progress' : 'Pending';
+}
+function statusClass(key) {
+    return { 'Completed': 'department-completed', 'In Progress': 'department-current' }[departmentStatus(key)] || 'department-pending';
+}
+function toggleSection(key) {
+    opened.value = opened.value.includes(key) ? opened.value.filter(item => item !== key) : [...opened.value, key];
+}
+function toggleAll() {
+    opened.value = opened.value.length === 4 ? [] : [...departmentKeys];
+}
+// Generate one report containing all applicable department information.
+function viewReport() {
+    if (!ncr.value) return;
+    viewNCRReport({ ...ncr.value, qualityInspector: inspector.value }, {
+        showEngineering: engineeringRequired.value,
+        employeeName: employeeName.value,
+        viewLabel: 'Complete NCR Report'
+    });
+}
 
 const engineering = computed(() => ncr.value?.engineering || {});
 
@@ -42,23 +82,13 @@ const dispositionName = computed(() => {
     return dispositions[value] || displayValue(value);
 });
 
-function toggleView() {
-    if (!engineeringRequired.value) {
-        return;
-    }
-
-    selectedView.value = isEngineerView.value
-        ? 'inspector'
-        : 'engineer';
-}
-
 // Load the existing NCR and its employee information
 async function getNCRDetails() {
     loading.value = true;
     error.value = '';
     ncr.value = null;
     employee.value = null;
-    selectedView.value = 'inspector';
+    opened.value = ['quality'];
 
     try {
         if (!ncrId.value) {
@@ -74,7 +104,7 @@ async function getNCRDetails() {
         ncr.value = response.data;
 
         // Find the employee associated with this NCR
-        if (ncr.value.employeeId) {
+        if (inspector.value.employeeId) {
             const employeesResponse = await axios.get(
                 'http://localhost:3000/employees'
             );
@@ -82,7 +112,7 @@ async function getNCRDetails() {
             employee.value = employeesResponse.data.find(
                 person =>
                     String(person.id) ===
-                    String(ncr.value.qualityInspector.employeeId)
+                    String(inspector.value.employeeId)
             ) || null;
         }
 
@@ -179,7 +209,7 @@ function displayYesNo(value) {
 }
 
 const processName = computed(() => {
-    const process = ncr.value?.processApplicable;
+    const process = inspector.value.processApplicable;
 
     if (process === 'supplier-rec-insp') {
         return 'Supplier / Receiving Inspection';
@@ -194,683 +224,16 @@ const processName = computed(() => {
 
 const employeeName = computed(() => {
     if (!employee.value) {
-        return displayValue(ncr.value?.employeeId);
+        return displayValue(inspector.value.employeeId);
     }
 
     const person = employee.value;
 
     return person.name ||
         [person.firstName, person.lastName].filter(Boolean).join(' ') ||
-        displayValue(ncr.value?.employeeId);
+        displayValue(inspector.value.employeeId);
 });
 
-function escapeReportText(value) {
-    return String(displayValue(value)).replace(
-        /[&<>"']/g,
-        character => ({
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '"': '&quot;',
-            "'": '&#39;'
-        })[character]
-    );
-}
-
-function viewReport() {
-    if (!ncr.value) {
-        return;
-    }
-
-    const previewWindow = window.open('about:blank', '_blank');
-
-    if (!previewWindow) {
-        window.alert(
-            'Please allow pop-ups for this website to view the report.'
-        );
-        return;
-    }
-
-    previewWindow.opener = null;
-
-    const record = ncr.value;
-    const inspector = record.qualityInspector || {};
-    const review = record.engineering || {};
-    const showEngineering = isEngineerView.value;
-
-    const viewLabel = showEngineering
-        ? 'Engineer'
-        : 'Quality Inspector';
-
-    const logoUrl = new URL(
-        crossfireLogo,
-        window.location.href
-    ).href;
-
-    const text = value => escapeReportText(value);
-
-    const field = (label, value, fullWidth = false) => `
-        <div class="report-field ${fullWidth ? 'full-width' : ''}">
-            <div class="field-label">${text(label)}</div>
-            <div class="field-value">${text(value)}</div>
-        </div>
-    `;
-
-    const section = (number, title, content) => `
-        <section class="report-section">
-            <div class="section-header">
-                <span class="section-number">${number}</span>
-                <h2>${text(title)}</h2>
-            </div>
-            <div class="field-grid">${content}</div>
-        </section>
-    `;
-
-    const yesNoValue = value => {
-        if (value === true) return 'yes';
-        if (value === false) return 'no';
-
-        return String(value ?? '').trim().toLowerCase();
-    };
-
-    const choices = (label, value, options) => {
-        const selected = String(value ?? '').trim().toLowerCase();
-
-        return `
-            <div class="report-field full-width">
-                <div class="field-label">${text(label)}</div>
-                <div class="choice-list">
-                    ${options.map(([optionValue, labelText]) => `
-                        <span class="choice">
-                            <span class="choice-box">
-                                ${selected === optionValue ? '✓' : ''}
-                            </span>
-                            ${text(labelText)}
-                        </span>
-                    `).join('')}
-                </div>
-                ${!selected
-                    ? '<div class="not-recorded">Not recorded</div>'
-                    : ''}
-            </div>
-        `;
-    };
-
-    const notificationRequired = yesNoValue(
-        review.customerNotificationRequired
-    );
-
-    const drawingUpdateRequired = yesNoValue(
-        review.drawingUpdateRequired
-    );
-
-    const engineeringSections = showEngineering
-        ? `
-            ${section(
-                '05',
-                'Engineering Disposition',
-                choices(
-                    'Review by CF Engineering',
-                    review.engineeringDisposition,
-                    [
-                        ['use-as-is', 'Use As Is'],
-                        ['repair', 'Repair'],
-                        ['rework', 'Rework'],
-                        ['scrap', 'Scrap']
-                    ]
-                ) +
-                field(
-                    'Sequence of Work Steps',
-                    review.dispositionInstructions,
-                    true
-                )
-            )}
-
-            ${section(
-                '06',
-                'Customer Notification',
-                choices(
-                    'Does the customer require notification?',
-                    notificationRequired,
-                    [['yes', 'Yes'], ['no', 'No']]
-                ) +
-                (notificationRequired === 'yes'
-                    ? field(
-                        'Message to Customer',
-                        review.customerMessage,
-                        true
-                    )
-                    : '')
-            )}
-
-            ${section(
-                '07',
-                'Drawing Revision',
-                choices(
-                    'Does the drawing require updating?',
-                    drawingUpdateRequired,
-                    [['yes', 'Yes'], ['no', 'No']]
-                ) +
-                (drawingUpdateRequired === 'yes'
-                    ? field(
-                        'Original Revision',
-                        review.originalRevisionNumber
-                    ) +
-                    field(
-                        'Updated Revision',
-                        review.updatedRevisionNumber
-                    ) +
-                    field(
-                        'Revision Date',
-                        review.revisionDate
-                    )
-                    : '')
-            )}
-
-            ${section(
-                '08',
-                'Engineering Approval',
-                field('Engineer ID', review.engineerId) +
-                field('Engineering Date', review.engineeringDate) +
-                field(
-                    'Approval / Signature',
-                    review.engineeringApproval,
-                    true
-                )
-            )}
-        `
-        : '';
-
-    previewWindow.document.open();
-
-    previewWindow.document.write(`
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-            <meta charset="UTF-8">
-
-            <meta
-                name="viewport"
-                content="width=device-width, initial-scale=1.0"
-            >
-
-            <title>
-                ${text(record.ncrNumber)} — NCR Report Preview
-            </title>
-
-            <style>
-                * {
-                    box-sizing: border-box;
-                }
-
-                body {
-                    margin: 0;
-                    background: #525659;
-                    color: #263746;
-                    font-family: Arial, sans-serif;
-                    line-height: 1.4;
-                }
-
-                .toolbar {
-                    position: sticky;
-                    top: 0;
-                    z-index: 10;
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                    flex-wrap: wrap;
-                    gap: 14px;
-                    min-height: 64px;
-                    padding: 12px 24px;
-                    background: #303438;
-                    color: white;
-                    box-shadow: 0 2px 8px #0003;
-                }
-
-                .toolbar-title {
-                    font-size: 14px;
-                    font-weight: bold;
-                    overflow-wrap: anywhere;
-                }
-
-                .toolbar-subtitle {
-                    margin-top: 3px;
-                    color: #cbd2d8;
-                    font-size: 11px;
-                }
-
-                .toolbar-actions {
-                    display: flex;
-                    align-items: center;
-                    gap: 14px;
-                }
-
-                .preview-label {
-                    color: #d3dbe2;
-                    font-size: 12px;
-                }
-
-                .print-button {
-                    padding: 9px 22px;
-                    border: 0;
-                    border-radius: 5px;
-                    background: #e8eef5;
-                    color: #193b59;
-                    font: inherit;
-                    font-size: 13px;
-                    font-weight: bold;
-                    cursor: pointer;
-                }
-
-                .print-button:hover {
-                    background: white;
-                }
-
-                .print-button:focus-visible {
-                    outline: 3px solid #8ebeff;
-                    outline-offset: 3px;
-                }
-
-                .preview-message {
-                    max-width: 860px;
-                    margin: 18px auto 0;
-                    padding: 12px 18px;
-                    border-radius: 5px;
-                    background: #e8eef5;
-                    color: #193b59;
-                    font-size: 13px;
-                }
-
-                .preview-area {
-                    padding: 28px 20px 48px;
-                }
-
-                .document {
-                    width: 100%;
-                    max-width: 860px;
-                    min-height: 1050px;
-                    margin: 0 auto;
-                    padding: 38px 42px;
-                    background: white;
-                    box-shadow: 0 4px 22px #0005;
-                }
-
-                .document-header {
-                    display: flex;
-                    align-items: flex-start;
-                    justify-content: space-between;
-                    gap: 24px;
-                    padding-bottom: 20px;
-                    border-bottom: 3px solid #193b59;
-                }
-
-                .header-text {
-                    flex: 1;
-                    min-width: 0;
-                }
-
-                .eyebrow {
-                    color: #607386;
-                    font-size: 10px;
-                    font-weight: bold;
-                    letter-spacing: 1.8px;
-                }
-
-                h1 {
-                    margin: 9px 0 7px;
-                    color: #193b59;
-                    font-size: 25px;
-                    line-height: 1.2;
-                }
-
-                .document-subtitle {
-                    margin: 0;
-                    color: #6b7885;
-                    font-size: 11px;
-                }
-
-                .logo {
-                    display: block;
-                    width: 150px;
-                    max-width: 30%;
-                    height: auto;
-                    object-fit: contain;
-                }
-
-                .document-summary {
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                    flex-wrap: wrap;
-                    gap: 12px;
-                    padding: 15px 0;
-                    border-bottom: 1px solid #dce2e8;
-                }
-
-                .ncr-number {
-                    color: #193b59;
-                    font-size: 18px;
-                    font-weight: bold;
-                    overflow-wrap: anywhere;
-                }
-
-                .summary-right {
-                    display: flex;
-                    align-items: center;
-                    flex-wrap: wrap;
-                    gap: 12px;
-                    font-size: 11px;
-                }
-
-                .status {
-                    padding: 4px 10px;
-                    border: 1px solid #cbd5df;
-                    border-radius: 20px;
-                    color: #193b59;
-                    font-weight: bold;
-                }
-
-                .report-section {
-                    margin-top: 22px;
-                }
-
-                .section-header {
-                    display: flex;
-                    align-items: center;
-                    gap: 10px;
-                    margin-bottom: 13px;
-                    padding-bottom: 7px;
-                    border-bottom: 1px solid #cbd5df;
-                }
-
-                .section-number {
-                    color: #7a8c9d;
-                    font-size: 11px;
-                    font-weight: bold;
-                }
-
-                h2 {
-                    margin: 0;
-                    color: #193b59;
-                    font-size: 14px;
-                    font-weight: bold;
-                }
-
-                .field-grid {
-                    display: grid;
-                    grid-template-columns: repeat(3, minmax(0, 1fr));
-                    gap: 12px 16px;
-                }
-
-                .report-field {
-                    min-width: 0;
-                }
-
-                .full-width {
-                    grid-column: 1 / -1;
-                }
-
-                .field-label {
-                    margin-bottom: 4px;
-                    color: #607386;
-                    font-size: 10px;
-                    font-weight: bold;
-                }
-
-                .field-value {
-                    padding: 5px 8px;
-                    border: 1px solid #e1e6eb;
-                    border-radius: 3px;
-                    background: #f5f7f9;
-                    color: #263746;
-                    font-size: 12px;
-                    line-height: 1.35;
-                    white-space: pre-wrap;
-                    overflow-wrap: anywhere;
-                }
-
-                .choice-list {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 12px 24px;
-                    padding: 4px 0;
-                }
-
-                .choice {
-                    display: inline-flex;
-                    align-items: center;
-                    gap: 7px;
-                    font-size: 12px;
-                }
-
-                .choice-box {
-                    display: inline-flex;
-                    align-items: center;
-                    justify-content: center;
-                    width: 15px;
-                    height: 15px;
-                    border: 1px solid #7d8fa0;
-                    color: #193b59;
-                    font-size: 12px;
-                    font-weight: bold;
-                }
-
-                .not-recorded {
-                    margin-top: 4px;
-                    color: #6b7885;
-                    font-size: 11px;
-                }
-
-                .document-footer {
-                    display: flex;
-                    justify-content: space-between;
-                    flex-wrap: wrap;
-                    gap: 10px;
-                    margin-top: 32px;
-                    padding-top: 12px;
-                    border-top: 1px solid #cbd5df;
-                    color: #71808d;
-                    font-size: 10px;
-                }
-
-                @media (max-width: 600px) {
-                    .toolbar {
-                        padding: 12px 16px;
-                    }
-
-                    .preview-area {
-                        padding: 16px 10px;
-                    }
-
-                    .document {
-                        min-height: auto;
-                        padding: 24px;
-                    }
-
-                    .document-header {
-                        gap: 12px;
-                    }
-
-                    h1 {
-                        font-size: 21px;
-                    }
-
-                    .field-grid {
-                        grid-template-columns: 1fr;
-                    }
-                }
-            </style>
-        </head>
-
-        <body>
-            <header class="toolbar">
-                <div>
-                    <div class="toolbar-title">
-                        ${text(record.ncrNumber)} — NCR Report
-                    </div>
-
-                    <div class="toolbar-subtitle">
-                        Document preview · ${text(viewLabel)}
-                    </div>
-                </div>
-
-                <div class="toolbar-actions">
-                    <span class="preview-label">Read-only</span>
-
-                    <button
-                        id="fake-print"
-                        class="print-button"
-                        type="button"
-                    >
-                        Print
-                    </button>
-                </div>
-            </header>
-
-            <div
-                id="print-message"
-                class="preview-message"
-                role="status"
-                aria-live="polite"
-                hidden
-            ></div>
-
-            <div class="preview-area">
-                <main class="document">
-                    <header class="document-header">
-                        <div class="header-text">
-                            <div class="eyebrow">
-                                QUALITY MANAGEMENT
-                            </div>
-
-                            <h1>Non-Conformance Report</h1>
-
-                            <p class="document-subtitle">
-                                CrossFire Canada · Document No. OPS-00011
-                            </p>
-                        </div>
-
-                        <img
-                            class="logo"
-                            src="${text(logoUrl)}"
-                            alt="Crossfire"
-                        >
-                    </header>
-
-                    <div class="document-summary">
-                        <div class="ncr-number">
-                            ${text(record.ncrNumber)}
-                        </div>
-
-                        <div class="summary-right">
-                            <span>${text(viewLabel)} view</span>
-
-                            <span class="status">
-                                ${text(record.status)}
-                            </span>
-                        </div>
-                    </div>
-
-                    ${section(
-                        '01',
-                        'Report Information',
-                        field('NCR Number', record.ncrNumber) +
-                        field('Date Created', record.dateCreated) +
-                        field('Quality Inspector', employeeName.value)
-                    )}
-
-                    ${section(
-                        '02',
-                        'Supplier & Product Information',
-                        field('Supplier', inspector.supplier) +
-                        field('Product ID / SAP Number', inspector.productId) +
-                        field(
-                            'PO / Production Number',
-                            inspector.poOrProdNum ??
-                            inspector.referenceNumber
-                        ) +
-                        field(
-                            'Sales Order Number',
-                            inspector.salesOrderNumber
-                        ) +
-                        field(
-                            'Previous NCR Number',
-                            inspector.previousNcrNumber
-                        ) +
-                        field(
-                            'Item Description',
-                            inspector.itemDescription,
-                            true
-                        )
-                    )}
-
-                    ${section(
-                        '03',
-                        'Defect Information',
-                        field(
-                            'Item Marked Nonconforming',
-                            displayYesNo(inspector.itemMarkedNonconforming)
-                        ) +
-                        field(
-                            'Quantity Received',
-                            inspector.quantityReceived
-                        ) +
-                        field(
-                            'Quantity Defective',
-                            inspector.quantityDefective
-                        ) +
-                        field(
-                            'Defect Description',
-                            inspector.defectDescription,
-                            true
-                        )
-                    )}
-
-                    ${section(
-                        '04',
-                        'Engineering Review Requirement',
-                        field(
-                            'Process Applicable',
-                            processName.value
-                        ) +
-                        field(
-                            'Engineering Review Required?',
-                            displayYesNo(inspector.engineeringRequired)
-                        )
-                    )}
-
-                    ${engineeringSections}
-                    ${closeoutSections.value.map(({ title, fields }, index) => section(
-                        String((showEngineering ? 9 : 5) + index).padStart(2, '0'),
-                        title,
-                        fields.map(([label, value]) => field(label, value)).join('')
-                    )).join('')}
-                    <footer class="document-footer">
-                        <span>CrossFire Canada · OPS-00011</span>
-                        <span>Read-only report preview</span>
-                    </footer>
-                </main>
-            </div>
-        </body>
-        </html>
-    `);
-
-    previewWindow.document.close();
-
-    const printButton = previewWindow.document.getElementById(
-        'fake-print'
-    );
-
-    const printMessage = previewWindow.document.getElementById(
-        'print-message'
-    );
-
-    printButton.addEventListener('click', () => {
-        printMessage.hidden = false;
-        printMessage.textContent =
-            'Preview only — no document was printed or downloaded.';
-    });
-}
 onMounted(() => {
     getNCRDetails();
 });
@@ -883,7 +246,7 @@ watch(() => route.fullPath, getNCRDetails);
         <div class="row justify-content-center">
             <div class="col-12">
                 <section>
-                    <div class="p-4 p-md-5">
+                    <div class="p-3 p-md-4">
 
                         <!-- Page Heading -->
                         <header class="form-header mb-4">
@@ -924,40 +287,28 @@ watch(() => route.fullPath, getNCRDetails);
 
                                 <span
                                     class="status-badge"
-                                    :class="ncr.status === 'Closed' ? 'closed' : 'active'"
+                                    :class="['Closed', 'Archived'].includes(ncr.status) ? 'closed' : 'active'"
                                 >
                                     {{ displayValue(ncr.status) }}
                                 </span>
                             </div>
 
-                            <div
-                                v-if="engineeringRequired"
-                                class="view-selector"
-                            >
-                                <span
-                                    class="current-view"
-                                    aria-live="polite"
-                                >
-                                    Viewing as:
-                                    <strong>
-                                        {{ isEngineerView
-                                            ? 'Engineer'
-                                            : 'Quality Inspector' }}
-                                    </strong>
-                                </span>
-
-                                <button
-                                    type="button"
-                                    class="btn btn-secondary"
-                                    :aria-pressed="isEngineerView"
-                                    @click="toggleView"
-                                >
-                                    {{ isEngineerView
-                                        ? 'View as Quality Inspector'
-                                        : 'View as Engineer' }}
+                            <NCRWorkflow :stage="workflowStage" :engineering-required="inspector.engineeringRequired" />
+                            <div class="department-toolbar">
+                                <h2>Department Reviews</h2>
+                                <button type="button" class="btn ncr-btn ncr-btn-secondary ncr-btn-sm" @click="toggleAll">
+                                    {{ opened.length === 4 ? 'Collapse All' : 'Expand All' }}
                                 </button>
                             </div>
-
+<section class="department-card">
+    <h2 class="department-heading">
+        <button type="button" class="department-toggle" :aria-expanded="opened.includes('quality')" aria-controls="department-quality" @click="toggleSection('quality')">
+            <i class="fas fa-clipboard-check" aria-hidden="true"></i>
+            <span class="department-name">Quality Inspection<small :class="statusClass('quality')">{{ departmentStatus('quality') }}</small></span>
+            <i :class="opened.includes('quality') ? 'fas fa-chevron-up' : 'fas fa-chevron-down'" aria-hidden="true"></i>
+        </button>
+    </h2>
+    <div id="department-quality" v-show="opened.includes('quality')" class="department-content">
                             <!-- Report Information -->
                             <section class="detail-section">
                                 <h2 class="section-heading">
@@ -998,21 +349,21 @@ watch(() => route.fullPath, getNCRDetails);
                                     <div class="col-md-6">
                                         <div class="detail-label">Supplier</div>
                                         <div class="detail-value">
-                                            {{ displayValue(ncr.qualityInspector?.supplier) }}
+                                            {{ displayValue(inspector.supplier) }}
                                         </div>
                                     </div>
 
                                     <div class="col-md-6">
                                         <div class="detail-label">Product ID / SAP Number</div>
                                         <div class="detail-value">
-                                            {{ displayValue(ncr.qualityInspector?.productId) }}
+                                            {{ displayValue(inspector.productId) }}
                                         </div>
                                     </div>
 
                                     <div class="col-12">
                                         <div class="detail-label">Item Description</div>
                                         <div class="detail-value">
-                                            {{ displayValue(ncr.qualityInspector?.itemDescription) }}
+                                            {{ displayValue(inspector.itemDescription) }}
                                         </div>
                                     </div>
 
@@ -1020,8 +371,8 @@ watch(() => route.fullPath, getNCRDetails);
                                         <div class="detail-label">PO / Production Number</div>
                                         <div class="detail-value">
                                             {{ displayValue(
-                                                ncr.qualityInspector?.poOrProdNum ??
-                                                ncr.qualityInspector?.referenceNumber
+                                                inspector.poOrProdNum ??
+                                                inspector.referenceNumber
                                             ) }}
                                         </div>
                                     </div>
@@ -1029,14 +380,14 @@ watch(() => route.fullPath, getNCRDetails);
                                     <div class="col-md-4">
                                         <div class="detail-label">Sales Order Number</div>
                                         <div class="detail-value">
-                                            {{ displayValue(ncr.qualityInspector?.salesOrderNumber) }}
+                                            {{ displayValue(inspector.salesOrderNumber) }}
                                         </div>
                                     </div>
 
                                     <div class="col-md-4">
                                         <div class="detail-label">Previous NCR Number</div>
                                         <div class="detail-value">
-                                            {{ displayValue(ncr.qualityInspector?.previousNcrNumber) }}
+                                            {{ displayValue(inspector.previousNcrNumber) }}
                                         </div>
                                     </div>
                                 </div>
@@ -1052,41 +403,34 @@ watch(() => route.fullPath, getNCRDetails);
                                     <div class="col-md-4">
                                         <div class="detail-label">Item Marked Nonconforming</div>
                                         <div class="detail-value">
-                                            {{ displayYesNo(ncr.qualityInspector?.itemMarkedNonconforming) }}
+                                            {{ displayYesNo(inspector.itemMarkedNonconforming) }}
                                         </div>
                                     </div>
 
                                     <div class="col-md-4">
                                         <div class="detail-label">Quantity Received</div>
                                         <div class="detail-value">
-                                            {{ displayValue(ncr.qualityInspector?.quantityReceived) }}
+                                            {{ displayValue(inspector.quantityReceived) }}
                                         </div>
                                     </div>
 
                                     <div class="col-md-4">
                                         <div class="detail-label">Quantity Defective</div>
                                         <div class="detail-value">
-                                            {{ displayValue(ncr.qualityInspector?.quantityDefective) }}
+                                            {{ displayValue(inspector.quantityDefective) }}
                                         </div>
                                     </div>
 
                                     <div class="col-12">
                                         <div class="detail-label">Defect Description</div>
                                         <div class="description-box">
-                                            {{ displayValue(ncr.qualityInspector?.defectDescription) }}
+                                            {{ displayValue(inspector.defectDescription) }}
                                         </div>
                                     </div>
                                 </div>
                             </section>
 
-                            <!-- Engineering Review -->
-                            <section class="detail-section">
-                                <h2 class="section-heading">
-                                    Engineering Review
-                                </h2>
-
-                                <div class="row g-4">
-                                    <div class="col-md-6">
+<section class="detail-section"><h2 class="section-heading">Review Requirements</h2><div class="row g-4">                                    <div class="col-md-6">
                                         <div class="detail-label">Process Applicable</div>
                                         <div class="detail-value">
                                             {{ processName }}
@@ -1096,11 +440,31 @@ watch(() => route.fullPath, getNCRDetails);
                                     <div class="col-md-6">
                                         <div class="detail-label">Engineering Review Required?</div>
                                         <div class="detail-value">
-                                            {{ displayYesNo(ncr.qualityInspector?.engineeringRequired) }}
+                                            {{ displayYesNo(inspector.engineeringRequired) }}
                                         </div>
                                     </div>
 
-                                    <template v-if="isEngineerView">
+</div></section>
+
+    </div>
+</section>
+<section class="department-card">
+    <h2 class="department-heading">
+        <button type="button" class="department-toggle" :aria-expanded="opened.includes('engineering')" aria-controls="department-engineering" @click="toggleSection('engineering')">
+            <i class="fas fa-cogs" aria-hidden="true"></i>
+            <span class="department-name">Engineering Review<small :class="statusClass('engineering')">{{ departmentStatus('engineering') }}</small></span>
+            <i :class="opened.includes('engineering') ? 'fas fa-chevron-up' : 'fas fa-chevron-down'" aria-hidden="true"></i>
+        </button>
+    </h2>
+    <div id="department-engineering" v-show="opened.includes('engineering')" class="department-content">
+                            <!-- Engineering Review -->
+                            <section class="detail-section">
+                                <h2 class="section-heading">
+                                    Engineering Review
+                                </h2>
+
+                                <div class="row g-4">
+                                    <template v-if="engineeringRequired">
                                         <div class="col-md-6">
                                             <div class="detail-label">Engineering Disposition</div>
                                             <div class="detail-value">
@@ -1122,48 +486,78 @@ watch(() => route.fullPath, getNCRDetails);
                                             </div>
                                         </div>
                                     </template>
+<p v-else class="text-secondary mb-0">{{ departmentStatus('engineering') === 'Not Required' ? 'Engineering review is not required.' : 'Engineering requirement has not been recorded.' }}</p>
                                 </div>
                             </section> 
-                            <section
-                                v-for="{ title, fields } in closeoutSections"
-                                :key="title"
-                                class="detail-section"
-                            >
-                                <h2 class="section-heading">{{ title }}</h2>
 
-                                <div class="row g-4">
-                                    <div v-for="[label, value] in fields" :key="label" class="col-md-6">
-                                        <div class="detail-label">{{ label }}</div>
-                                        <div class="detail-value">{{ displayValue(value) }}</div>
-                                    </div>
-                                </div>
-                            </section>
-                            <!-- Navigation Buttons -->
-                            <div class="action-buttons d-flex flex-wrap gap-3 mt-4">
+    </div>
+</section>
+<section class="department-card">
+    <h2 class="department-heading">
+        <button type="button" class="department-toggle" :aria-expanded="opened.includes('operations')" aria-controls="department-operations" @click="toggleSection('operations')">
+            <i class="fas fa-boxes" aria-hidden="true"></i>
+            <span class="department-name">Purchasing Review<small :class="statusClass('operations')">{{ departmentStatus('operations') }}</small></span>
+            <i :class="opened.includes('operations') ? 'fas fa-chevron-up' : 'fas fa-chevron-down'" aria-hidden="true"></i>
+        </button>
+    </h2>
+    <div id="department-operations" v-show="opened.includes('operations')" class="department-content">
+<div v-if="closeoutSections.find(section => section.title === 'Purchasing / Operations')?.fields.length" class="row g-3">
+    <div v-for="[label, value] in closeoutSections.find(section => section.title === 'Purchasing / Operations').fields" :key="label" class="col-md-6">
+        <div class="detail-label">{{ label }}</div><div class="detail-value">{{ displayValue(value) }}</div>
+    </div>
+</div>
+<p v-else class="text-secondary mb-0">No review information recorded yet.</p>
+    </div>
+</section>
+<section class="department-card">
+    <h2 class="department-heading">
+        <button type="button" class="department-toggle" :aria-expanded="opened.includes('final')" aria-controls="department-final" @click="toggleSection('final')">
+            <i class="fas fa-clipboard-list" aria-hidden="true"></i>
+            <span class="department-name">Final Quality Review<small :class="statusClass('final')">{{ departmentStatus('final') }}</small></span>
+            <i :class="opened.includes('final') ? 'fas fa-chevron-up' : 'fas fa-chevron-down'" aria-hidden="true"></i>
+        </button>
+    </h2>
+    <div id="department-final" v-show="opened.includes('final')" class="department-content">
+<div v-if="closeoutSections.find(section => section.title === 'Final Review')?.fields.length" class="row g-3">
+    <div v-for="[label, value] in closeoutSections.find(section => section.title === 'Final Review').fields" :key="label" class="col-md-6">
+        <div class="detail-label">{{ label }}</div><div class="detail-value">{{ displayValue(value) }}</div>
+    </div>
+</div>
+<p v-else class="text-secondary mb-0">No review information recorded yet.</p>
+    </div>
+</section>
+                            <!-- NAVIGATION BUTTONS - Shared NCR styles and icons -->
+                            <div class="ncr-form-actions">
+
+                                <!-- Return to NCR Log or Archives -->
                                 <RouterLink
                                     :to="isArchived ? { name: 'archive' } : { name: 'ncr-log' }"
-                                    class="btn btn-primary"
+                                    class="btn btn-outline-secondary ncr-btn me-md-auto"
                                 >
+                                    <i class="fas fa-arrow-left" aria-hidden="true"></i>
                                     {{ isArchived ? 'Back to Archives' : 'Back to NCR Log' }}
                                 </RouterLink>
 
-                                <RouterLink
-                                    v-if="!isArchived && !isEngineerView"
-                                    :to="{ name: 'edit', query: { id: ncrId } }"
-                                    class="btn btn-secondary"
+                                <!-- View PDF report -->
+                                <button
+                                    type="button"
+                                    class="btn ncr-btn ncr-btn-secondary"
+                                    @click="viewReport"
                                 >
-                                <i class="fa-solid fa-pen" aria-hidden="true"></i>
+                                    <i class="fas fa-file-pdf" aria-hidden="true"></i>
+                                    View Report
+                                </button>
+
+                                <!-- Edit active NCR -->
+                                <RouterLink
+                                    v-if="canEdit"
+                                    :to="{ name: 'edit', query: { id: ncrId } }"
+                                    class="btn btn-primary ncr-btn"
+                                >
+                                    <i class="fas fa-edit" aria-hidden="true"></i>
                                     Edit NCR
                                 </RouterLink>
 
-                                <button
-                                    type="button"
-                                    class="btn btn-primary"
-                                    @click="viewReport"
-                                >
-                                <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
-                                    View Report
-                                </button>
                             </div>
 
                         </template>
@@ -1307,26 +701,21 @@ watch(() => route.fullPath, getNCRDetails);
     border-color: #285779;
 }
 
-.view-selector {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 16px;
-    padding: 16px 20px;
-    margin-bottom: 8px;
-    background: #f3f6f9;
-    border: 1px solid #e1e7ed;
-    border-radius: 10px;
-}
-
-.current-view {
-    color: #193b59;
-    font-size: 0.95rem;
-}
-
-.view-selector .btn {
-    padding: 10px 18px;
-    border-radius: 7px;
-    font-weight: 600;
-}
+.department-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.department-toolbar h2 { font-size: 20px; color: #173451; margin: 0; }
+.department-card { border: 1px solid #dce4ed; border-radius: 10px; margin-bottom: 12px; }
+.department-heading { margin: 0; }
+.department-toggle { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 0; border-radius: 9px; background: #f5f7fa; color: #173451; padding: 14px 18px; font-size: 17px; font-weight: 600; }
+.department-toggle:hover { background: #e8eef5; }
+.department-toggle:focus-visible { outline: 2px solid #173451; outline-offset: 2px; }
+.department-name { flex: 1; }
+.department-name small { display: block; font-size: 12px; margin-top: 4px; }
+.department-completed { color: #198754; }
+.department-current { color: #173451; }
+.department-pending { color: #64748b; }
+.department-content { padding: 16px 20px; border-top: 1px solid #dce4ed; }
+.department-content .detail-section { padding: 14px 0; }
+.department-content .detail-section:last-child { border-bottom: 0; }
+.department-content .section-heading { font-size: 17px; margin-bottom: 16px; }
+@media (max-width: 576px) { .department-toggle { padding: 12px; font-size: 15px; } .department-content { padding: 12px; } .department-toolbar h2 { font-size: 16px; } }
 </style>

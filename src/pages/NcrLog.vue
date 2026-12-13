@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useToast } from 'vue-toastification';
 import axios from 'axios';
 import NCRProgress from '../components/NCRProgress.vue';
+import NCRConfirmation from '../components/NCRConfirmation.vue';
 import { DEMO_NCR_ID, DEMO_NCR_NUMBER } from '../functions/demoData.js';
 
 const toast = useToast();
@@ -11,7 +12,8 @@ const loading = ref(true);
 const error = ref('');
 const archivingIds = ref(new Set());
 const resettingDemoIds = ref(new Set());
-const archiveDialog = ref(null);
+// Control the shared Archive confirmation popup.
+const showArchiveConfirmation = ref(false);
 const pendingArchive = ref(null);
 const search = ref('');
 const activeOnly = ref(false);
@@ -21,9 +23,17 @@ const stage = ref('');
 const statusSortDirection = ref(null);
 
 const filteredNcrs = computed(() => ncrs.value.filter((ncr) => {
-    const matchesSearch = String(ncr.ncrNumber || '')
-        .toLowerCase()
-        .includes(search.value.trim().toLowerCase());
+    // Search by NCR number or supplier name.
+    const searchText = search.value.trim().toLowerCase();
+
+    const supplier = ncr.qualityInspector?.supplier
+        || ncr.supplier
+        || '';
+
+    const matchesSearch =
+        String(ncr.ncrNumber || '').toLowerCase().includes(searchText)
+        || String(supplier).toLowerCase().includes(searchText);
+
     const matchesStatus = (!activeOnly.value && !closedOnly.value)
         || (activeOnly.value && ncr.status === 'Active')
         || (closedOnly.value && ncr.status === 'Closed');
@@ -96,6 +106,7 @@ function resetFilters() {
     activeOnly.value = false;
     closedOnly.value = false;
     engineeringOnly.value = false;
+    statusSortDirection.value = null;
     stage.value = '';
 }
 
@@ -111,17 +122,20 @@ function updateClosedFilter() {
     }
 }
 
+// Open the confirmation popup for the selected NCR.
 function requestArchive(ncr) {
     pendingArchive.value = ncr;
-    archiveDialog.value?.showModal();
+    showArchiveConfirmation.value = true;
 }
 
-function cancelArchive(event) {
-    if (pendingArchive.value && archivingIds.value.has(pendingArchive.value.id)) {
-        event.preventDefault();
+// Cancel archiving unless the operation is in progress.
+function cancelArchive() {
+    if (pendingArchive.value &&
+        archivingIds.value.has(pendingArchive.value.id)) {
         return;
     }
 
+    showArchiveConfirmation.value = false;
     pendingArchive.value = null;
 }
 
@@ -169,7 +183,7 @@ async function archiveNcr(ncr) {
         }
 
         ncrs.value = ncrs.value.filter(item => item.id !== ncr.id);
-        archiveDialog.value?.close();
+        showArchiveConfirmation.value = false;
         pendingArchive.value = null;
         toast.success(`NCR ${ncr.ncrNumber} archived.`);
     } catch (archiveError) {
@@ -229,35 +243,77 @@ onMounted(loadNcrs);
             </header>
 
             <div class="d-flex justify-content-between align-items-center gap-3 mb-4">
-                <p class="mb-0" aria-live="polite">{{ filteredNcrs.length }} reports</p>
-                <RouterLink class="btn btn-primary" to="/reports/create">Create NCR</RouterLink>
-            </div>
+            <!-- NCR heading and report count -->
+            <h2 class="ncr-list-heading" aria-live="polite">
+                NCR Reports
+                <span class="ncr-report-count">
+                    {{ filteredNcrs.length }}
+                </span>
+            </h2>
 
-            <label for="ncrSearch" class="form-label">Search by NCR Number</label>
-            <input
-                id="ncrSearch"
-                v-model="search"
-                class="form-control mb-4"
-                type="search"
-                placeholder="Search NCR number, e.g. 2026-011"
+            <RouterLink
+                class="btn btn-primary ncr-btn"
+                to="/reports/create"
             >
+                <i class="fas fa-plus" aria-hidden="true"></i>
+                Create NCR
+            </RouterLink>
 
-            <div class="d-flex flex-wrap align-items-center gap-4 mb-3 ncr-log-filters">
-                <div class="form-check">
-                    <input id="activeOnly" v-model="activeOnly" class="form-check-input" type="checkbox" @change="updateActiveFilter">
-                    <label class="form-check-label" for="activeOnly">Show Active</label>
+        </div>
+
+            <!-- NCR search and filters -->
+<section class="ncr-filter-card mb-4">
+
+    <!-- Filter heading -->
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="ncr-filter-title mb-0">
+            <i class="fas fa-filter me-2" aria-hidden="true"></i>
+            Filter NCRs
+        </h2>
+
+        <button
+            type="button"
+            class="btn ncr-btn-secondary ncr-btn ncr-btn-sm"
+            @click="resetFilters"
+        >
+            <i class="fas fa-undo" aria-hidden="true"></i>
+            Reset Filters
+        </button>
+    </div>
+
+            <!-- Search and stage filters -->
+            <div class="row g-3">
+
+                <div class="col-12 col-md-8">
+                    <label for="ncrSearch" class="form-label">
+                        Search NCR
+                    </label>
+
+                    <div class="input-group">
+                        <span class="input-group-text bg-white">
+                            <i class="fas fa-search" aria-hidden="true"></i>
+                        </span>
+
+                        <input
+                            id="ncrSearch"
+                            v-model="search"
+                            class="form-control"
+                            type="search"
+                            placeholder="Search by NCR number or supplier"
+                        >
+                    </div>
                 </div>
-                <div class="form-check">
-                    <input id="closedOnly" v-model="closedOnly" class="form-check-input" type="checkbox" @change="updateClosedFilter">
-                    <label class="form-check-label" for="closedOnly">Show Closed</label>
-                </div>
-                <div class="form-check">
-                    <input id="engineeringOnly" v-model="engineeringOnly" class="form-check-input" type="checkbox">
-                    <label class="form-check-label" for="engineeringOnly">Engineering Required</label>
-                </div>
-                <div class="d-flex align-items-center gap-2">
-                    <label for="stageFilter" class="fw-semibold">Stage</label>
-                    <select id="stageFilter" v-model="stage" class="form-select">
+
+                <div class="col-12 col-md-4">
+                    <label for="stageFilter" class="form-label">
+                        Current Stage
+                    </label>
+
+                    <select
+                        id="stageFilter"
+                        v-model="stage"
+                        class="form-select"
+                    >
                         <option value="">All Stages</option>
                         <option>QI Review</option>
                         <option>Engineering Review</option>
@@ -268,15 +324,52 @@ onMounted(loadNcrs);
                         <option>Completed</option>
                     </select>
                 </div>
-                <button
-    type="button"
-    class="btn btn-outline-secondary"
-    @click="resetFilters"
->
-    <i class="bi bi-arrow-counterclockwise me-1"></i>
-    Reset Filters
-</button>
+
             </div>
+
+            <!-- Status and Engineering filters -->
+            <div class="d-flex flex-wrap align-items-center gap-4
+                        border-top pt-3 mt-3">
+
+                <div class="form-check">
+                    <input
+                        id="activeOnly"
+                        v-model="activeOnly"
+                        class="form-check-input"
+                        type="checkbox"
+                        @change="updateActiveFilter"
+                    >
+                    <label class="form-check-label" for="activeOnly">
+                        Show Active
+                    </label>
+                </div>
+
+                <div class="form-check">
+                    <input
+                        id="closedOnly"
+                        v-model="closedOnly"
+                        class="form-check-input"
+                        type="checkbox"
+                        @change="updateClosedFilter"
+                    >
+                    <label class="form-check-label" for="closedOnly">
+                        Show Closed
+                    </label>
+                </div>
+
+                <div class="form-check">
+                    <input
+                        id="engineeringOnly"
+                        v-model="engineeringOnly"
+                        class="form-check-input"
+                        type="checkbox"
+                    >
+                    <label class="form-check-label" for="engineeringOnly">
+                        Engineering Required
+                    </label>
+                </div>
+            </div>
+        </section>
 
             <div v-if="loading" class="py-4 text-center" role="status">Loading NCRs...</div>
             <div v-else-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
@@ -333,61 +426,91 @@ onMounted(loadNcrs);
                             </td>
                             <td><span class="ncr-stage">{{ ncr.stage || 'N/A' }}</span></td>
                             <td>
-                                <div class="d-flex flex-nowrap gap-2">
-                                    <RouterLink class="btn btn-primary" :to="{ name: 'details', query: { id: ncr.id } }">
+                                <!-- NCR actions based on the current stage -->
+                                <div class="d-flex flex-nowrap align-items-center gap-3">
+
+                                    <!-- View NCR details -->
+                                    <RouterLink
+                                        class="btn ncr-btn-secondary ncr-btn ncr-btn-sm"
+                                        :to="{ name: 'details', query: { id: ncr.id } }"
+                                    >
+                                        <i class="fas fa-eye" aria-hidden="true"></i>
                                         Details
                                     </RouterLink>
+
+                                    <!-- Archive completed NCR -->
                                     <button
                                         v-if="ncr.stage === 'Completed' || ncr.status === 'Closed'"
-                                        class="btn btn-secondary"
+                                        class="btn btn-primary ncr-btn ncr-btn-sm"
                                         type="button"
                                         :disabled="archivingIds.has(ncr.id)"
                                         @click="requestArchive(ncr)"
                                     >
-                                        {{ archivingIds.has(ncr.id) ? 'Archiving...' : 'Archive!' }}
+                                        <i class="fas fa-archive" aria-hidden="true"></i>
+                                        {{ archivingIds.has(ncr.id) ? 'Archiving...' : 'Archive' }}
                                     </button>
+
+                                    <!-- Create Operations review -->
                                     <RouterLink
                                         v-else-if="ncr.stage === 'Operations Review'"
-                                        class="btn btn-secondary"
+                                        class="btn btn-primary ncr-btn ncr-btn-sm"
                                         :to="{ name: 'purchasing-operations', query: { id: ncr.id } }"
                                     >
+                                        <i class="fas fa-plus" aria-hidden="true"></i>
                                         Create Ops
                                     </RouterLink>
+
+                                    <!-- Create Engineering review -->
                                     <RouterLink
                                         v-else-if="ncr.stage === 'Engineering Review'"
-                                        class="btn btn-secondary"
+                                        class="btn btn-primary ncr-btn ncr-btn-sm"
                                         :to="{ name: 'engineering-review', query: { id: ncr.id } }"
                                     >
+                                        <i class="fas fa-plus" aria-hidden="true"></i>
                                         Create Eng
                                     </RouterLink>
+
+                                    <!-- Edit Engineering draft -->
                                     <RouterLink
                                         v-else-if="ncr.stage === 'Engineering Draft'"
-                                        class="btn btn-secondary"
+                                        class="btn btn-primary ncr-btn ncr-btn-sm"
                                         :to="{ name: 'engineering-review', query: { id: ncr.id } }"
                                     >
+                                        <i class="fas fa-edit" aria-hidden="true"></i>
                                         Edit Eng
                                     </RouterLink>
+
+                                    <!-- Edit Operations draft -->
                                     <RouterLink
                                         v-else-if="ncr.stage === 'Operations Draft'"
-                                        class="btn btn-secondary"
+                                        class="btn btn-primary ncr-btn ncr-btn-sm"
                                         :to="{ name: 'purchasing-operations', query: { id: ncr.id } }"
                                     >
+                                        <i class="fas fa-edit" aria-hidden="true"></i>
                                         Edit Ops
                                     </RouterLink>
+
+                                    <!-- Final Quality Review -->
                                     <RouterLink
                                         v-else-if="ncr.stage === 'Final Review'"
-                                        class="btn btn-secondary"
+                                        class="btn btn-primary ncr-btn ncr-btn-sm"
                                         :to="{ name: 'final-review', query: { id: ncr.id } }"
                                     >
+                                        <i class="fas fa-clipboard-check" aria-hidden="true"></i>
                                         Final Review
                                     </RouterLink>
+
+                                    <!-- Edit Quality Inspector review -->
                                     <RouterLink
                                         v-else
-                                        class="btn btn-secondary"
+                                        class="btn btn-primary ncr-btn ncr-btn-sm"
                                         :to="{ name: 'edit', query: { id: ncr.id } }"
                                     >
+                                        <i class="fas fa-edit" aria-hidden="true"></i>
                                         Edit QI
                                     </RouterLink>
+
+                                    <!-- Reset Demo NCR -->
                                     <button
                                         v-if="String(ncr.id) === DEMO_NCR_ID"
                                         class="demo-reset-button"
@@ -399,6 +522,7 @@ onMounted(loadNcrs);
                                     >
                                         ×
                                     </button>
+
                                 </div>
                             </td>
                         </tr>
@@ -409,37 +533,22 @@ onMounted(loadNcrs);
                 </table>
             </div>
 
-            <dialog
-                ref="archiveDialog"
-                class="archive-confirmation"
-                aria-labelledby="archive-confirmation-title"
+          <!-- Shared Archive confirmation popup -->
+            <NCRConfirmation
+                :open="showArchiveConfirmation"
+                title="Confirm Archive"
+                question="Are you sure you want to archive this NCR?"
+                :ncr-number="pendingArchive?.ncrNumber"
+                transition-label="Status"
+                current-stage="Closed"
+                next-stage="Archived"
+                message="The NCR will be moved to the Archives with all existing information preserved. It can be restored to the NCR Log when needed."
+                confirm-text="Archive NCR"
+                icon="fas fa-archive"
+                :busy="pendingArchive && archivingIds.has(pendingArchive.id)"
                 @cancel="cancelArchive"
-                @close="pendingArchive = null"
-            >
-                <h2 id="archive-confirmation-title">Confirm archive</h2>
-                <p>
-                    Are you sure you want to archive
-                    <strong>{{ pendingArchive?.ncrNumber }}</strong>?
-                </p>
-                <div class="d-flex justify-content-end gap-2">
-                    <button
-                        class="btn btn-secondary"
-                        type="button"
-                        :disabled="pendingArchive && archivingIds.has(pendingArchive.id)"
-                        @click="archiveDialog?.close()"
-                    >
-                        Cancel
-                    </button>
-                    <button
-                        class="btn btn-primary"
-                        type="button"
-                        :disabled="!pendingArchive || archivingIds.has(pendingArchive.id)"
-                        @click="archiveNcr(pendingArchive)"
-                    >
-                        {{ pendingArchive && archivingIds.has(pendingArchive.id) ? 'Archiving...' : 'Archive!' }}
-                    </button>
-                </div>
-            </dialog>
+                @confirm="archiveNcr(pendingArchive)"
+            />
     </main>
 </template>
 
