@@ -8,6 +8,7 @@ import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 
 const ncr = ref(null);
 const employee = ref(null);
+const engineer = ref(null);
 const loading = ref(true);
 const error = ref('');
 const opened = ref(['quality']);
@@ -83,12 +84,41 @@ const dispositionName = computed(() => {
     return dispositions[value] || displayValue(value);
 });
 
+const engineerName = computed(() => {
+    if (!engineer.value) {
+        return displayValue(engineering.value.engineerId);
+    }
+
+    const person = engineer.value;
+
+    return person.name ||
+        [person.firstName, person.lastName].filter(Boolean).join(' ') ||
+        displayValue(engineering.value.engineerId);
+});
+
+const engineeringFields = computed(() => [
+    { label: 'Engineering Disposition', value: dispositionName.value },
+    { label: 'Customer Notification Required?', value: displayYesNo(engineering.value.customerNotificationRequired) },
+    { label: 'Customer Message', value: engineering.value.customerMessage, description: true },
+    { label: 'Disposition Instructions', value: engineering.value.dispositionInstructions, description: true },
+    { label: 'Drawing Update Required?', value: displayYesNo(engineering.value.drawingUpdateRequired) },
+    { label: 'Original Revision Number', value: engineering.value.originalRevisionNumber },
+    { label: 'Updated Revision Number', value: engineering.value.updatedRevisionNumber },
+    { label: 'Revision Date', value: engineering.value.revisionDate },
+    { label: 'Engineer', value: engineerName.value },
+    { label: 'Engineering Approval', value: engineering.value.engineeringApproval },
+    { label: 'Engineering Date', value: engineering.value.engineeringDate },
+    { label: 'Engineering Confirmed?', value: displayYesNo(engineering.value.engineeringConfirmed) },
+    { label: 'Purchasing Notified?', value: displayYesNo(engineering.value.notifyPurchasing) }
+]);
+
 // Load the existing NCR and its employee information
 async function getNCRDetails() {
     loading.value = true;
     error.value = '';
     ncr.value = null;
     employee.value = null;
+    engineer.value = null;
     opened.value = ['quality'];
 
     try {
@@ -103,17 +133,23 @@ async function getNCRDetails() {
         );
 
         ncr.value = response.data;
+        opened.value = ['Final Review', 'Completed'].includes(workflowStage.value)
+            ? [...departmentKeys]
+            : ['quality'];
 
-        // Find the employee associated with this NCR
-        if (inspector.value.employeeId) {
+        const inspectorId = inspector.value.employeeId;
+        const engineerId = engineering.value.engineerId;
+
+        if (inspectorId || engineerId) {
             const employeesResponse = await axios.get(
                 'http://localhost:3000/employees'
             );
 
             employee.value = employeesResponse.data.find(
-                person =>
-                    String(person.id) ===
-                    String(inspector.value.employeeId)
+                person => String(person.id) === String(inspectorId)
+            ) || null;
+            engineer.value = employeesResponse.data.find(
+                person => String(person.id) === String(engineerId)
             ) || null;
         }
 
@@ -467,24 +503,14 @@ watch(() => route.fullPath, getNCRDetails);
 
                                 <div class="row g-4">
                                     <template v-if="engineeringRequired">
-                                        <div class="col-md-6">
-                                            <div class="detail-label">Engineering Disposition</div>
-                                            <div class="detail-value">
-                                                {{ dispositionName }}
-                                            </div>
-                                        </div>
-
-                                        <div class="col-md-6">
-                                            <div class="detail-label">Engineer</div>
-                                            <div class="detail-value">
-                                                {{ displayValue(engineering.engineerId) }}
-                                            </div>
-                                        </div>
-
-                                        <div class="col-12">
-                                            <div class="detail-label">Engineering Instructions</div>
-                                            <div class="description-box">
-                                                {{ displayValue(engineering.dispositionInstructions) }}
+                                        <div
+                                            v-for="field in engineeringFields"
+                                            :key="field.label"
+                                            :class="field.description ? 'col-12' : 'col-md-6'"
+                                        >
+                                            <div class="detail-label">{{ field.label }}</div>
+                                            <div :class="field.description ? 'description-box' : 'detail-value'">
+                                                {{ displayValue(field.value) }}
                                             </div>
                                         </div>
                                     </template>

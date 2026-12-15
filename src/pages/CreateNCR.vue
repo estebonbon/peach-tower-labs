@@ -1,7 +1,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue';
 import { useToast } from 'vue-toastification';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { generateNcrNumber } from '../functions/generateNCRNum.js';
 import { validateNCR } from '../functions/validateNCR.js';
 import { DEMO_NCR_ID, DEMO_NCR_NUMBER, loadDemoDataset } from '../functions/demoData.js';
@@ -15,7 +15,44 @@ import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 onMounted(async () => {
     getEmployees();
 
-    //Were running the generateNCR method right away, so we can display it to the user immediately, so they can see the number before they submit the form. 
+    const { followUpId, followUpNumber, previousNcrNumber } = route.query;
+    if (
+        typeof followUpId === 'string' &&
+        typeof followUpNumber === 'string' &&
+        typeof previousNcrNumber === 'string' &&
+        followUpId.trim() &&
+        followUpNumber.trim() &&
+        previousNcrNumber.trim()
+    ) {
+        generatedNCR.value = {
+            id: followUpId,
+            ncrNumber: followUpNumber
+        };
+        isFollowUpNcr.value = true;
+        ncr.ncrNumber = followUpNumber;
+        ncr.previousNcrNumber = previousNcrNumber;
+
+        if (route.query.demoFollowUp === DEMO_NCR_ID) {
+            isDemoFollowUp.value = true;
+            try {
+                const { data } = await axios.get(
+                    `http://localhost:3000/ncrForms/${encodeURIComponent(followUpId)}`
+                );
+                if (
+                    data.ncrNumber !== followUpNumber ||
+                    data.previousNcrNumber !== previousNcrNumber ||
+                    data.demoFollowUpOf !== DEMO_NCR_ID
+                ) {
+                    throw new Error('The demo follow-up NCR does not match the requested record.');
+                }
+            } catch (loadError) {
+                console.error('Failed to load the demo follow-up NCR:', loadError);
+                toast.error('The demo follow-up NCR could not be loaded from the NCR Log.');
+            }
+        }
+        return;
+    }
+
     generatedNCR.value = await generateNcrNumber();
     ncr.ncrNumber = generatedNCR.value.ncrNumber;
 });
@@ -23,10 +60,13 @@ onMounted(async () => {
 //This line will keep track of where to display errors
 const errors = reactive({});
 const toast = useToast();
+const route = useRoute();
 const router = useRouter();
 const generatedNCR = ref(null); //Create a box, that vue will keep track of
 const includeValidationErrors = ref(false);
 const isDemoRecord = ref(false);
+const isFollowUpNcr = ref(false);
+const isDemoFollowUp = ref(false);
 // Control the QI submission confirmation popup.
 const showSubmitConfirmation = ref(false);
 // Review confirmation and contact preference
@@ -46,6 +86,8 @@ async function getEmployees() {
 //Create a clear ncr function
 function resetNCR() {
     isDemoRecord.value = false;
+    isFollowUpNcr.value = false;
+    isDemoFollowUp.value = false;
     Object.assign(ncr, {
         ncrNumber: '',
         dateCreated: new Date().toLocaleDateString('en-CA'),
@@ -266,7 +308,8 @@ async function saveNCR(isDraft = false) {
                 engineeringRequired: ncr.engineeringRequired
             },
             engineering: {},
-            operations: {}
+            operations: {},
+            ...(isDemoFollowUp.value ? { demoFollowUpOf: DEMO_NCR_ID } : {})
         };
 
         // Replace empty optional fields with N/A
@@ -282,10 +325,28 @@ async function saveNCR(isDraft = false) {
             }
         });
 
-        const response = await axios.post(
-            'http://localhost:3000/ncrForms',
-            newNCR
-        );
+        let response;
+        if (isDemoFollowUp.value) {
+            const existing = await axios.get(
+                `http://localhost:3000/ncrForms/${encodeURIComponent(generated.id)}`
+            );
+            if (
+                existing.data.ncrNumber !== generated.ncrNumber ||
+                existing.data.demoFollowUpOf !== DEMO_NCR_ID
+            ) {
+                throw new Error('The demo follow-up NCR no longer matches this form.');
+            }
+
+            response = await axios.put(
+                `http://localhost:3000/ncrForms/${encodeURIComponent(generated.id)}`,
+                newNCR
+            );
+        } else {
+            response = await axios.post(
+                'http://localhost:3000/ncrForms',
+                newNCR
+            );
+        }
 
         console.log(response.data);
 
@@ -309,6 +370,10 @@ async function saveNCR(isDraft = false) {
             return;
         }
 
+
+        if (isDemoFollowUp.value) {
+            return;
+        }
 
         resetNCR();
 
@@ -514,7 +579,8 @@ async function saveNCR(isDraft = false) {
                   <div class="col-12">
                     <label for="previousNcrNumber" class="form-label">
                       Previous NCR Number
-                      <span class="optional">(Optional)</span>
+                      <span v-if="!isFollowUpNcr" class="optional">(Optional)</span>
+                      <span v-else class="required">*</span>
                     </label>
                     <input
                       type="text"
@@ -522,6 +588,8 @@ async function saveNCR(isDraft = false) {
                       id="previousNcrNumber"
                       name="previousNcrNumber"
                       placeholder="If related to a previous NCR"
+                      :readonly="isFollowUpNcr"
+                      :required="isFollowUpNcr"
                       v-model="ncr.previousNcrNumber"
                     >
                   </div>
