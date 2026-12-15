@@ -9,6 +9,7 @@ import NCRConfirmation from '../components/NCRConfirmation.vue'; // Confirmation
 import NCRWorkflow from '../components/NCRWorkflow.vue';
 import NCRSummary from '../components/NCRSummary.vue';
 import NCRReviewConfirmation from '../components/NCRReviewConfirmation.vue';
+import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 
 const toast = useToast();
 const route = useRoute();
@@ -470,6 +471,7 @@ function cancelReview() {
                                     and approval information.
                                 </p>
                             </div>
+                            <EmployeeSessionHeader />
                         </header>
                        
                         <!-- NCR workflow progress -->

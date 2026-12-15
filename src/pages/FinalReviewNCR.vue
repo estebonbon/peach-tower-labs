@@ -10,6 +10,8 @@ import NCRSummary from '../components/NCRSummary.vue';
 import DemoDataControls from '../components/DemoDataControls.vue';
 import { DEMO_NCR_ID, loadDemoDataset } from '../functions/demoData.js';
 import NCRReviewConfirmation from '../components/NCRReviewConfirmation.vue';
+import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
+import { generateNcrNumber } from '../functions/generateNCRNum.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -24,6 +26,8 @@ const showSubmitConfirmation = ref(false);
 const reviewConfirmed = ref(false);
 const allowContact = ref(true);
 const confirmationError = ref('');
+const followUpNcr = ref(null);
+let numberGenerationRequest = 0;
 // Final Review demo controls
 const includeValidationErrors = ref(false);
 const isDemoRecord = computed(() =>
@@ -37,6 +41,34 @@ const form = reactive({
     inspectionDate: '',
     qualityDepartment: '',
     closureDate: ''
+});
+
+watch(() => form.reinspectedAcceptable, async acceptable => {
+    const requestId = ++numberGenerationRequest;
+    followUpNcr.value = null;
+    form.newNcrNumber = '';
+    error.value = '';
+
+    if (acceptable !== 'no') {
+        return;
+    }
+
+    try {
+        const generated = await generateNcrNumber();
+        if (requestId !== numberGenerationRequest) {
+            return;
+        }
+
+        followUpNcr.value = generated;
+        form.newNcrNumber = generated.ncrNumber;
+    } catch (generationError) {
+        if (requestId !== numberGenerationRequest) {
+            return;
+        }
+
+        console.error('Failed to generate follow-up NCR number:', generationError);
+        error.value = 'Could not generate a new NCR number. Please try again.';
+    }
 });
 
 const recordUrl = computed(() =>
@@ -97,8 +129,9 @@ function openSubmitConfirmation() {
         return;
     }
 
-    if (form.reinspectedAcceptable === 'no' && !form.newNcrNumber) {
-        error.value = 'Please enter the new NCR number.';
+    if (form.reinspectedAcceptable === 'no' &&
+        (!form.newNcrNumber || !followUpNcr.value)) {
+        error.value = 'Wait for a new NCR number to be generated before continuing.';
         return;
     }
     // Ensure the employee confirms the accuracy of the review
@@ -179,13 +212,15 @@ async function closeNcr() {
     error.value = '';
 
     if (!form.inspectorName || !form.qualityDepartment ||
-        (form.reinspectedAcceptable === 'no' && !form.newNcrNumber)) {
+        (form.reinspectedAcceptable === 'no' &&
+            (!form.newNcrNumber || !followUpNcr.value))) {
         error.value = 'Enter the inspector, Quality Department sign-off, and new NCR number if required.';
         return;
     }
 
     const url = recordUrl.value;
     saving.value = true;
+    let createdDemoFollowUp = false;
 
     try {
         //Check the NCR is waitiing for final review before closing it
@@ -194,6 +229,63 @@ async function closeNcr() {
         if (data.stage !== 'Final Review' || data.status === 'Closed') {
             error.value = 'This NCR is no longer awaiting final review.';
             return;
+        }
+
+        if (form.reinspectedAcceptable === 'no' && isDemoRecord.value) {
+            const followUpUrl = `http://localhost:3000/ncrForms/${encodeURIComponent(followUpNcr.value.id)}`;
+            try {
+                const { data: existingFollowUp } = await axios.get(followUpUrl);
+                if (
+                    existingFollowUp.ncrNumber !== followUpNcr.value.ncrNumber ||
+                    existingFollowUp.demoFollowUpOf !== DEMO_NCR_ID
+                ) {
+                    throw new Error('The generated number is already assigned to another NCR.');
+                }
+            } catch (followUpError) {
+                if (followUpError.response?.status !== 404) {
+                    throw followUpError;
+                }
+
+                await axios.post('http://localhost:3000/ncrForms', {
+                    id: followUpNcr.value.id,
+                    ncrNumber: followUpNcr.value.ncrNumber,
+                    dateCreated: new Date().toLocaleDateString('en-CA'),
+                    employeeId: '',
+                    supplier: '',
+                    productId: '',
+                    itemDescription: '',
+                    processApplicable: '',
+                    poOrProdNum: 'N/A',
+                    salesOrderNumber: 'N/A',
+                    previousNcrNumber: ncr.value.ncrNumber,
+                    defectDescription: '',
+                    quantityReceived: '',
+                    quantityDefective: null,
+                    itemMarkedNonconforming: '',
+                    engineeringRequired: '',
+                    status: 'Active',
+                    stage: 'QI Review',
+                    demoFollowUpOf: DEMO_NCR_ID,
+                    qualityInspector: {
+                        employeeId: '',
+                        supplier: '',
+                        productId: '',
+                        itemDescription: '',
+                        processApplicable: '',
+                        poOrProdNum: 'N/A',
+                        salesOrderNumber: 'N/A',
+                        previousNcrNumber: ncr.value.ncrNumber,
+                        defectDescription: '',
+                        quantityReceived: '',
+                        quantityDefective: null,
+                        itemMarkedNonconforming: '',
+                        engineeringRequired: ''
+                    },
+                    engineering: {},
+                    operations: {}
+                });
+                createdDemoFollowUp = true;
+            }
         }
         
         //Save the QI sign-off and close the NCR in the same update
@@ -208,6 +300,7 @@ async function closeNcr() {
             stage: 'Completed',
             status: 'Closed'
         });
+        createdDemoFollowUp = false;
 
         toast.success('NCR closed successfully!');
 
@@ -216,8 +309,32 @@ async function closeNcr() {
             'An email notification will be sent to the All departments confirming NCR closure.'
         );
 
-await router.push({ name: 'ncr-log' });
-    } catch {
+        if (form.reinspectedAcceptable === 'no') {
+            await router.push({
+                name: 'create',
+                query: {
+                    followUpId: followUpNcr.value.id,
+                    followUpNumber: followUpNcr.value.ncrNumber,
+                    previousNcrNumber: ncr.value.ncrNumber,
+                    ...(isDemoRecord.value ? { demoFollowUp: DEMO_NCR_ID } : {})
+                }
+            });
+            return;
+        }
+
+        await router.push({ name: 'ncr-log' });
+    } catch (submissionError) {
+        if (createdDemoFollowUp && followUpNcr.value) {
+            try {
+                await axios.delete(
+                    `http://localhost:3000/ncrForms/${encodeURIComponent(followUpNcr.value.id)}`
+                );
+            } catch (rollbackError) {
+                console.error('Failed to remove the unlinked demo follow-up NCR:', rollbackError);
+            }
+        }
+
+        console.error('Could not complete final review:', submissionError);
         error.value = 'Could not close the NCR. Try again.';
     } finally {
         saving.value = false;
@@ -236,6 +353,7 @@ await router.push({ name: 'ncr-log' });
                         Record the re-inspection result and complete the Quality sign-off.
                     </p>
                 </div>
+                <EmployeeSessionHeader />
             </header>
             <!-- NCR workflow progress -->
             <NCRWorkflow
@@ -320,8 +438,9 @@ await router.push({ name: 'ncr-log' });
                                 </label>
                                 <input
                                     id="newNcrNumber"
-                                    v-model.trim="form.newNcrNumber"
+                                    v-model="form.newNcrNumber"
                                     class="form-control"
+                                    readonly
                                     required
                                 >
                             </div>
@@ -439,7 +558,9 @@ await router.push({ name: 'ncr-log' });
         :ncr-number="ncr?.ncrNumber"
         current-stage="Final Review"
         next-stage="Completed"
-        message="The final quality review will be saved, and the NCR will be marked as Closed. The completed report will be available for viewing and archiving."
+        :message="form.reinspectedAcceptable === 'no'
+            ? 'The final quality review will be saved, this NCR will be closed, and a new Quality NCR will be started with the generated number.'
+            : 'The final quality review will be saved, and the NCR will be marked as Closed. The completed report will be available for viewing and archiving.'"
         confirm-text="Close NCR"
         icon="fas fa-check-circle text-success"
         :busy="saving"

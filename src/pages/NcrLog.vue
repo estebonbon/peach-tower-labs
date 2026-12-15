@@ -5,6 +5,7 @@ import axios from 'axios';
 import NCRProgress from '../components/NCRProgress.vue';
 import NCRConfirmation from '../components/NCRConfirmation.vue';
 import { DEMO_NCR_ID, DEMO_NCR_NUMBER } from '../functions/demoData.js';
+import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 
 const toast = useToast();
 const ncrs = ref([]);
@@ -229,6 +230,39 @@ async function resetDemoNcr(ncr) {
     }
 }
 
+async function resetDemoFollowUp(ncr) {
+    if (
+        ncr.demoFollowUpOf !== DEMO_NCR_ID ||
+        resettingDemoIds.value.has(ncr.id)
+    ) {
+        return;
+    }
+
+    resettingDemoIds.value = new Set(resettingDemoIds.value).add(ncr.id);
+
+    try {
+        const url = `http://localhost:3000/ncrForms/${encodeURIComponent(ncr.id)}`;
+        const response = await axios.get(url);
+        if (
+            response.data.demoFollowUpOf !== DEMO_NCR_ID ||
+            response.data.ncrNumber !== ncr.ncrNumber
+        ) {
+            throw new Error('The selected record is not the expected demo follow-up NCR.');
+        }
+
+        await axios.delete(url);
+        ncrs.value = ncrs.value.filter(item => item.id !== ncr.id);
+        toast.success(`Demo follow-up NCR ${ncr.ncrNumber} removed.`);
+    } catch (resetError) {
+        console.error('Failed to remove the demo follow-up NCR:', resetError);
+        toast.error('Could not remove the demo follow-up NCR. Please try again.');
+    } finally {
+        const remainingIds = new Set(resettingDemoIds.value);
+        remainingIds.delete(ncr.id);
+        resettingDemoIds.value = remainingIds;
+    }
+}
+
 onMounted(loadNcrs);
 </script>
 
@@ -240,6 +274,7 @@ onMounted(loadNcrs);
                 <p class="text-secondary mb-0">
                     View current and completed NCRs or update an existing report.
                 </p>
+                <EmployeeSessionHeader />
             </header>
 
             <div class="d-flex justify-content-between align-items-center gap-3 mb-4">
@@ -412,7 +447,8 @@ onMounted(loadNcrs);
                             :key="ncr.id"
                             :class="{
                                 'ncr-demo-row': String(ncr.id) === DEMO_NCR_ID &&
-                                    ncr.ncrNumber === DEMO_NCR_NUMBER
+                                    ncr.ncrNumber === DEMO_NCR_NUMBER,
+                                'ncr-demo-follow-up-row': ncr.demoFollowUpOf === DEMO_NCR_ID
                             }"
                         >
                             <td>{{ ncr.ncrNumber }}</td>
@@ -449,6 +485,24 @@ onMounted(loadNcrs);
                                         <i class="fas fa-archive" aria-hidden="true"></i>
                                         {{ archivingIds.has(ncr.id) ? 'Archiving...' : 'Archive' }}
                                     </button>
+
+                                    <!-- Continue the recursive demo NCR on the Quality form -->
+                                    <RouterLink
+                                        v-else-if="ncr.demoFollowUpOf === DEMO_NCR_ID"
+                                        class="btn btn-primary ncr-btn ncr-btn-sm"
+                                        :to="{
+                                            name: 'create',
+                                            query: {
+                                                followUpId: ncr.id,
+                                                followUpNumber: ncr.ncrNumber,
+                                                previousNcrNumber: ncr.previousNcrNumber,
+                                                demoFollowUp: DEMO_NCR_ID
+                                            }
+                                        }"
+                                    >
+                                        <i class="fas fa-edit" aria-hidden="true"></i>
+                                        Continue QI
+                                    </RouterLink>
 
                                     <!-- Create Operations review -->
                                     <RouterLink
@@ -523,6 +577,19 @@ onMounted(loadNcrs);
                                         ×
                                     </button>
 
+                                    <!-- Reset the recursive follow-up created by the demo NCR -->
+                                    <button
+                                        v-if="ncr.demoFollowUpOf === DEMO_NCR_ID"
+                                        class="demo-reset-button"
+                                        type="button"
+                                        :title="`Remove demo follow-up NCR ${ncr.ncrNumber}`"
+                                        :aria-label="`Remove demo follow-up NCR ${ncr.ncrNumber}`"
+                                        :disabled="resettingDemoIds.has(ncr.id)"
+                                        @click="resetDemoFollowUp(ncr)"
+                                    >
+                                        ×
+                                    </button>
+
                                 </div>
                             </td>
                         </tr>
@@ -572,6 +639,10 @@ onMounted(loadNcrs);
 
 .ncr-log-table > tbody > tr.ncr-demo-row > * {
     background-color: #cff4fc !important;
+}
+
+.ncr-log-table > tbody > tr.ncr-demo-follow-up-row > * {
+    background-color: #d1e7dd !important;
 }
 
 .demo-reset-button {

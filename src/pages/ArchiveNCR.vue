@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import axios from 'axios';
 import { useToast } from 'vue-toastification';
 import NCRConfirmation from '../components/NCRConfirmation.vue';
+import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 
 const toast = useToast();
 const archives = ref([]);
@@ -209,6 +210,7 @@ async function restoreNcr(ncr) {
             <span class="header-extra">QUALITY MANAGEMENT NCR</span>
             <h1>Archived Non-Conformance Reports</h1>
             <p>Review archived reports and their non-conformance details.</p>
+            <EmployeeSessionHeader />
         </header>
 
         <div class="d-flex justify-content-between align-items-center gap-3 mb-4">
@@ -455,5 +457,4 @@ async function restoreNcr(ncr) {
 }
 
 </style>
-
 
