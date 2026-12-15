@@ -10,6 +10,7 @@ import NCRSummary from '../components/NCRSummary.vue';
 import DemoDataControls from '../components/DemoDataControls.vue';
 import { DEMO_NCR_ID, loadDemoDataset } from '../functions/demoData.js';
 import NCRReviewConfirmation from '../components/NCRReviewConfirmation.vue';
+import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -236,6 +237,7 @@ await router.push({ name: 'ncr-log' });
                         Record the re-inspection result and complete the Quality sign-off.
                     </p>
                 </div>
+                <EmployeeSessionHeader />
             </header>
             <!-- NCR workflow progress -->
             <NCRWorkflow

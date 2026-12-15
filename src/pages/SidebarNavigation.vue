@@ -75,11 +75,11 @@ watch(() => route.fullPath, closeMobileMenu);
                         <i class="fas fa-drafting-compass" aria-hidden="true"></i><span>Engineering</span>
                     </RouterLink>
                 </li> -->
-                <li>
+                <!-- <li>
                     <RouterLink to="/reports/purchasing-operations" active-class="active">
                         <i class="fas fa-boxes-stacked" aria-hidden="true"></i><span>Purchasing / Ops</span>
                     </RouterLink>
-                </li>
+                </li> -->
             </ul>
         </nav>
     </aside>

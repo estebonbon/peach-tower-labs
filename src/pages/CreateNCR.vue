@@ -10,6 +10,7 @@ import axios from 'axios';
 import NCRConfirmation from '../components/NCRConfirmation.vue';
 import NCRWorkflow from '../components/NCRWorkflow.vue';
 import NCRReviewConfirmation from '../components/NCRReviewConfirmation.vue';
+import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 
 onMounted(async () => {
     getEmployees();
@@ -342,6 +343,7 @@ async function saveNCR(isDraft = false) {
                   Complete the information below to report a non-conformance.
                 </p>
               </div>
+              <EmployeeSessionHeader />
             </header>
             <!-- NCR workflow progress -->
             <NCRWorkflow

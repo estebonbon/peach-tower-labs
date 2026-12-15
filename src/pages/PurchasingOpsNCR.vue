@@ -5,6 +5,7 @@ import { useToast } from 'vue-toastification';
 import axios from 'axios';
 import { DEMO_NCR_ID, loadDemoDataset } from '../functions/demoData.js';
 import DemoDataControls from '../components/DemoDataControls.vue';
+import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 import NCRConfirmation from '../components/NCRConfirmation.vue';
 import NCRWorkflow from '../components/NCRWorkflow.vue';
 import NCRSummary from '../components/NCRSummary.vue';
@@ -350,6 +351,7 @@ function cancelReview() {
                                     Record the purchasing decision, corrective action, and follow-up plan.
                                 </p>
                             </div>
+                            <EmployeeSessionHeader />
                         </header>
 
                         <!-- NCR workflow progress -->

@@ -4,6 +4,7 @@ import { RouterLink, useRoute } from 'vue-router';
 import axios from 'axios';
 import NCRWorkflow from '../components/NCRWorkflow.vue';
 import { viewNCRReport } from '../functions/viewNCRReport.js'; 
+import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 
 const ncr = ref(null);
 const employee = ref(null);
@@ -264,6 +265,7 @@ watch(() => route.fullPath, getNCRDetails);
                                     Review the information recorded for this non-conformance report.
                                 </p>
                             </div>
+                            <EmployeeSessionHeader />
                         </header>
 
                         <div v-if="loading" class="py-5 text-center">

@@ -5,6 +5,7 @@ import axios from 'axios';
 import NCRProgress from '../components/NCRProgress.vue';
 import NCRConfirmation from '../components/NCRConfirmation.vue';
 import { DEMO_NCR_ID, DEMO_NCR_NUMBER } from '../functions/demoData.js';
+import EmployeeSessionHeader from '../components/EmployeeSessionHeader.vue';
 
 const toast = useToast();
 const ncrs = ref([]);
@@ -240,6 +241,7 @@ onMounted(loadNcrs);
                 <p class="text-secondary mb-0">
                     View current and completed NCRs or update an existing report.
                 </p>
+                <EmployeeSessionHeader />
             </header>
 
             <div class="d-flex justify-content-between align-items-center gap-3 mb-4">
