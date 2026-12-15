@@ -863,20 +863,26 @@
       "ncrNumber": "2026-test",
       "dateCreated": "2026-12-06",
       "status": "Active",
-      "Stage": "Final Review",
+      "stage": "Final Review",
       "valid": {
-        "reinspectionAcceptable": "yes",
-        "newNcrNumber": "N/A",
-        "ncrClosed": "yes",
+        "reinspectedAcceptable": "yes",
+        "newNcrNumber": "",
         "inspectorName": "John Smith",
-        "dateInspector": "2026-12-13"
+        "inspectionDate": "2026-12-13",
+        "qualityDepartment": "John Smith",
+        "closureDate": "2026-12-13",
+        "reviewConfirmed": true,
+        "allowContact": true
       },
       "invalid": {
-        "reinspectionAcceptable": "",
+        "reinspectedAcceptable": "",
         "newNcrNumber": "",
-        "ncrClosed": "",
         "inspectorName": "",
-        "dateInspector": ""
+        "inspectionDate": "",
+        "qualityDepartment": "",
+        "closureDate": "",
+        "reviewConfirmed": false,
+        "allowContact": true
       }
     }
   ],

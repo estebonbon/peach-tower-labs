@@ -861,3 +861,156 @@ img {
         transition: none;
     }
 }
+
+
+/* ========================================
+   Shared NCR Button Styles
+   Used across all NCR forms and pages
+   ======================================== */
+
+.ncr-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-weight: 600;
+    min-height: 44px;
+    white-space: nowrap;
+}
+
+/* Secondary actions such as Save as Draft and Details */
+.ncr-btn-secondary {
+    background-color: white;
+    color: #173451;
+    border: 1px solid #173451;
+}
+
+.ncr-btn-secondary:hover {
+    background-color: #E8EEF5;
+    color: #173451;
+    border-color: #173451;
+}
+
+/* Consistent action button layout on NCR forms */
+.ncr-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+/* Smaller buttons for NCR Log and other tables */
+.ncr-btn-sm {
+    padding: 6px 12px;
+    font-size: 14px;
+    min-height: 36px;
+}
+
+/* Stack form buttons on smaller screens */
+@media (max-width: 576px) {
+    .ncr-form-actions .ncr-btn {
+        width: 100%;
+    }
+
+
+}
+
+    /* Group all NCR filters inside one card */
+.ncr-filter-card {
+    background-color: #f5f7fa;
+    border: 1px solid #dce4ed;
+    border-radius: 12px;
+    padding: 20px;
+}
+
+.ncr-filter-title {
+    color: #173451;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.ncr-filter-card .form-label {
+    color: #173451;
+    font-weight: 600;
+    font-size: 15px;
+}
+
+.ncr-filter-card .form-check {
+    margin-bottom: 0;
+}
+
+.ncr-filter-card .input-group-text {
+    color: #173451;
+}
+
+/* Shared report list heading */
+.ncr-list-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 20px;
+    font-weight: 600;
+    color: #173451;
+    margin: 0;
+}
+
+/* Shared report count badge */
+.ncr-report-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #e8eef5;
+    color: #173451;
+    border-radius: 20px;
+    min-width: 32px;
+    padding: 4px 12px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+/* Responsive heading */
+@media (max-width: 576px) {
+    .ncr-list-heading {
+        font-size: 16px;
+        gap: 8px;
+    }
+}
+
+/* Consistent section headings across NCR forms */
+.ncr-section-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background-color: #e8eef5;
+    color: #173451;
+    border-left: 4px solid #173451;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 18px;
+    font-weight: 600;
+    margin-top: 24px;
+    margin-bottom: 16px;
+    width: 100%;
+}
+
+.ncr-section-heading i {
+    font-size: 16px;
+}
+
+/* Shared confirmation section for all NCR forms */
+.ncr-confirmation-group {
+    background-color: #f5f7fa;
+    border: 1px solid #dce4ed;
+    border-radius: 8px;
+    padding: 18px;
+    margin-top: 24px;
+    margin-bottom: 0;
+}
+
+.ncr-confirmation-group .form-check {
+    margin-bottom: 0;
+}

@@ -9,6 +9,7 @@ import EngineeringReviewNCR from './pages/EngineeringReviewNCR.vue';
 import PurchasingOpsNCR from './pages/PurchasingOpsNCR.vue';
 import Home from './pages/Home.vue';
 import NcrLog from './pages/NcrLog.vue';
+import FinalReviewNCR from './pages/FinalReviewNCR.vue';
 
 //CreateRouter is a function that sets up the navigation functionality of the app. It takes an object with two properties: history and routes.
 const router = createRouter({
@@ -23,6 +24,9 @@ const router = createRouter({
         { path: '/reports/archive/details', name: 'archive-details', component: DetailsNCR },
         { path: '/reports/engineering-review', name: 'engineering-review', component: EngineeringReviewNCR },
         { path: '/reports/purchasing-operations', name: 'purchasing-operations', component: PurchasingOpsNCR },
+        { path: '/reports/final-review',
+        name: 'final-review', component: FinalReviewNCR
+        },
         { path: '/:pathMatch(.*)*', redirect: '/' } // Redirect any unknown routes to the home page
     ],
     scrollBehavior() {
